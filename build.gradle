@@ -1,0 +1,4 @@
+// Fichero raiz: solo declara los plugins que usan los modulos.
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
+}
