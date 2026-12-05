@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Paleta EKYVRA -->
+    <color name="ekyvra_primario">#0F766E</color>
+    <color name="ekyvra_primario_oscuro">#115E59</color>
+    <color name="ekyvra_acento">#F59E0B</color>
+    <color name="ekyvra_fondo">#F1F5F9</color>
+    <color name="ekyvra_tarjeta">#FFFFFF</color>
+    <color name="ekyvra_texto">#0F172A</color>
+    <color name="ekyvra_texto_suave">#64748B</color>
+    <color name="ekyvra_linea">#CBD5E1</color>
+    <color name="ekyvra_onda">#0D9488</color>
+
+    <!-- Estados de la medicion -->
+    <color name="estado_normal">#16A34A</color>
+    <color name="estado_taquicardia">#DC2626</color>
+    <color name="estado_bradicardia">#D97706</color>
+    <color name="estado_proceso">#0284C7</color>
+    <color name="estado_senal">#64748B</color>
+</resources>

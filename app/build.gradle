@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.ekyvra.app'
+    // El SDK instalado en esta maquina es Android 17 (API 37.0)
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "com.ekyvra.app"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+
+    // Pruebas de logica pura (modelo y protocolo), sin Android.
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Android Studio pide esta tarea al sincronizar (fase BASE_SCRIPT_MODEL_PHASE,
+// la aporta el plugin Kotlin de Studio). Este modulo es Java puro y no aplica
+// ningun plugin Kotlin, asi que la registramos vacia para que el sync no falle
+// con: "Task 'prepareKotlinBuildScriptModel' not found in project ':app'".
+tasks.register('prepareKotlinBuildScriptModel') {
+    group = 'ide'
+    description = 'Sin-op: el modulo no usa Kotlin ni scripts .kts'
+}

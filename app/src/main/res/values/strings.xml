@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EKYVRA</string>
+
+    <!-- Encabezado -->
+    <string name="titulo">EKYVRA</string>
+    <string name="subtitulo">Monitor de pulso por Bluetooth</string>
+    <string name="estado_desconectado">Sin conexion</string>
+
+    <!-- Dispositivo -->
+    <string name="seccion_dispositivo">Dispositivo</string>
+    <string name="sin_dispositivos">No hay dispositivos emparejados. Empareja el HC-05 en los ajustes de Bluetooth.</string>
+    <string name="conectar">Conectar</string>
+    <string name="desconectar">Desconectar</string>
+
+    <!-- Pestanas -->
+    <string name="pestana_medicion">Medicion</string>
+    <string name="pestana_configurar">Configurar</string>
+    <string name="ir_a_configurar">Ir a configurar</string>
+    <string name="ir_a_medicion">Ir a medicion</string>
+
+    <!-- Configuracion (pestana Configurar) -->
+    <string name="seccion_perfil">Perfil</string>
+    <string name="hint_edad">Edad (anos)</string>
+    <string name="hint_peso">Peso (kg)</string>
+    <string name="hint_altura">Altura (cm)</string>
+    <string name="label_sexo">Sexo</string>
+    <string name="label_condicion">Condicion fisica</string>
+    <string name="sexo_masculino">Masculino</string>
+    <string name="sexo_femenino">Femenino</string>
+    <string name="sin_declarar">Sin declarar</string>
+    <string name="predeterminado">Predeterminado</string>
+    <string name="aplicar">Aplicar</string>
+    <string name="reset">Reset</string>
+    <string name="edad_invalida">Introduce una edad entre 1 y 120 anos</string>
+    <string name="datos_invalidos">Revisa los datos: solo numeros en edad, peso y altura</string>
+    <string name="peso_invalido">Introduce el peso en kg (entre 1 y 300)</string>
+    <string name="altura_invalida">Introduce la altura en cm (entre 30 y 250)</string>
+    <string name="rangos_perfil">Rangos: edad 1-120 anos - peso 1-300 kg - altura 30-250 cm</string>
+    <string name="rangos_imc">IMC: menos de 18.5 bajo peso - 18.5-24.9 normopeso - 25-29.9 sobrepeso - 30 o mas obesidad</string>
+
+    <!-- Indice de masa corporal (lo calcula la app) -->
+    <string name="imc_titulo">IMC</string>
+    <string name="imc_unidad">kg/m²</string>
+    <string name="imc_sin_valor">--</string>
+    <string name="imc_sin_categoria">Sin datos</string>
+    <string name="imc_ayuda">El indice de masa corporal se calcula aqui (peso / altura²) y se envia al modulo Bluetooth junto con el perfil.</string>
+
+    <!-- Medicion -->
+    <string name="seccion_medicion">Onda y medicion en proceso</string>
+    <string name="unidades_bpm">bpm</string>
+    <string name="sin_progreso">Sin medicion en curso</string>
+    <string name="esperando_resultado">Resultado listo para guardar</string>
+    <string name="guardar_medicion">Guardar medicion</string>
+    <string name="tomar_muestra">Tomar muestra</string>
+
+    <!-- Historico -->
+    <string name="seccion_historico">Historico</string>
+    <string name="historico_vacio">Todavia no hay mediciones guardadas.</string>
+</resources>
