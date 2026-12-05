@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pastilla para el estado de la medicion; el color se tiñe desde el codigo. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/estado_senal" />
+    <corners android:radius="999dp" />
+</shape>
