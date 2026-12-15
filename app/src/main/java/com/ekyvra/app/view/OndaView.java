@@ -21,7 +21,7 @@ import java.util.ArrayDeque;
 public final class OndaView extends View {
 
     /** Puntos maximos en pantalla: mas de esto no se distinguen a 160 dp. */
-    private static final int MAX_PUNTOS = 200;
+    private static final int MAX_PUNTOS = 100;
 
     private final ArrayDeque<Integer> valores = new ArrayDeque<>();
     private final Path trazo = new Path();
@@ -29,7 +29,6 @@ public final class OndaView extends View {
     private final Paint pintaBase = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pintaTexto = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private boolean disponible = false;
     private String aviso = "Conecta el modulo para ver la onda";
 
     public OndaView(Context context) {
@@ -68,10 +67,9 @@ public final class OndaView extends View {
 
     /** true si el Arduino confirmo que transmite la onda (evento "onda"). */
     public void setDisponible(boolean disponible) {
-        this.disponible = disponible;
         this.aviso = disponible
                 ? "Esperando la onda..."
-                : "Onda no disponible:\nel firmware no la transmite\n(ENVIAR_ONDA = 0)";
+                : "Onda no disponible";
         if (!disponible) {
             valores.clear();
         }
@@ -106,15 +104,16 @@ public final class OndaView extends View {
             minimo = Math.min(minimo, valor);
             maximo = Math.max(maximo, valor);
         }
-        int rango = Math.max(1, maximo - minimo);
+        // No amplificar ruido de unos pocos pasos del ADC hasta llenar la gráfica.
+        float medio = (maximo + minimo) / 2f;
+        int rango = Math.max(50, maximo - minimo);
         float margen = dp(8);
 
         trazo.reset();
-        int n = valores.size();
         int i = 0;
         for (int valor : valores) {
-            float x = (n == 1) ? 0 : (ancho - 1) * (i / (float) (n - 1));
-            float relacion = (valor - minimo) / (float) rango;   // 0..1
+            float x = (ancho - 1) * (i / (float) (MAX_PUNTOS - 1));
+            float relacion = 0.5f + (valor - medio) / rango;
             float y = alto - margen - relacion * (alto - 2 * margen);
             if (i == 0) {
                 trazo.moveTo(x, y);

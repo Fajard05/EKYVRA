@@ -58,6 +58,8 @@ public final class Medicion {
     public String getEfectoDetallado() {
         switch (estado) {
             case NORMAL:
+            case BAJO_EDAD:
+            case ALTO_EDAD:
                 return estado.getEfecto() + " (" + umbralBajo + "-" + umbralAlto + " lpm)";
             case BRADICARDIA:
                 return estado.getEfecto() + ": menos de " + umbralBajo + " lpm";

@@ -1,201 +1,72 @@
 package com.ekyvra.app.protocol;
 
+import com.ekyvra.app.model.Configuracion;
 import com.ekyvra.app.model.EstadoMedicion;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/**
- * Evento recibido desde el Arduino. Objeto inmutable resultado de parsear una
- * linea JSON (patron Factory: {@link #parse(String)} decide el tipo y rellena
- * los campos; la vista/controlador solo leen getters).
- *
- * Lineas soportadas (ver cabecera de EKYVRA.ino):
- *   {"evento":"ready|inicio|param|muestra|onda|resultado|error", ...}
- *   {"e":"o","t":123,"v":[512,520,...]}   lote de la onda (ENVIAR_ONDA = 1)
- */
-public final class Evento {
+import java.util.Locale;
 
-    public enum Tipo {
-        READY, INICIO, PARAM, MUESTRA, ONDA, RESULTADO, ERROR, ONDA_MUESTREO, DESCONOCIDO
-    }
+/** Frontera del enlace: una línea incompleta nunca se convierte en un pulso de cero. */
+public final class Evento {
+    public enum Tipo { READY, INICIO, PARAM, MUESTRA, ONDA, RESULTADO, ERROR, ONDA_MUESTREO }
 
     private final Tipo tipo;
-    private final int bpm;
-    private final int latidos;
-    private final int restantes;
-    private final int edad;
-    private final int taquicardia;
-    private final long tiempo;
+    private final JSONObject json;
     private final int[] muestras;
-    private final EstadoMedicion estado;
-    private final String estadoCrudo;
-    private final String nivel;     // condicion fisica medida (Seccion 3 del .ino)
-    private final String nota;      // aviso del firmware (bradicardia fisiologica)
-    private final String imc;       // categoria de IMC + FC esperada (Seccion 7)
 
-    private Evento(Tipo tipo, int bpm, int latidos, int restantes, int edad,
-                   int taquicardia, long tiempo, int[] muestras,
-                   EstadoMedicion estado, String estadoCrudo,
-                   String nivel, String nota, String imc) {
+    private Evento(Tipo tipo, JSONObject json, int[] muestras) {
         this.tipo = tipo;
-        this.bpm = bpm;
-        this.latidos = latidos;
-        this.restantes = restantes;
-        this.edad = edad;
-        this.taquicardia = taquicardia;
-        this.tiempo = tiempo;
+        this.json = json;
         this.muestras = muestras;
-        this.estado = estado;
-        this.estadoCrudo = estadoCrudo;
-        this.nivel = nivel;
-        this.nota = nota;
-        this.imc = imc;
     }
 
-    /**
-     * Parsea una linea. Devuelve null si la linea no es JSON valido: el llamante
-     * la ignora en silencio (nunca debe tumbar la app por basura del enlace).
-     */
+    private static int entero(Object valor) {
+        return valor instanceof Integer ? (int) valor : -1;
+    }
+
     public static Evento parse(String linea) {
-        if (linea == null || linea.trim().isEmpty()) {
-            return null;
-        }
+        if (linea == null || linea.length() > 256 || !linea.trim().endsWith("}")) return null;
         try {
-            JSONObject json = new JSONObject(linea.trim());
-
-            // Lote de onda: {"e":"o","t":...,"v":[...]}
-            if (json.has("v")) {
+            JSONObject json = new JSONObject(linea);
+            if ("o".equals(json.optString("e"))) {
                 JSONArray valores = json.getJSONArray("v");
-                int[] muestras = new int[valores.length()];
-                for (int i = 0; i < muestras.length; i++) {
-                    muestras[i] = valores.getInt(i);
+                int n = valores.length();
+                if (n < 1 || n > 10 || entero(json.opt("t")) < 0) return null;
+                int[] muestras = new int[n];
+                for (int i = 0; i < n; i++) {
+                    muestras[i] = entero(valores.get(i));
+                    if (muestras[i] < 0 || muestras[i] > 1023) return null;
                 }
-                return new Evento(Tipo.ONDA_MUESTREO, 0, 0, 0, 0, 0,
-                        json.optLong("t"), muestras, null, "",
-                        null, null, null);
+                return new Evento(Tipo.ONDA_MUESTREO, json, muestras);
             }
-
-            String nombre = json.optString("evento", "");
-            Tipo tipo = tipoDe(nombre);
-            String estadoCrudo = json.optString("estado", "");
-            EstadoMedicion estado = EstadoMedicion.desdeArduino(estadoCrudo);
-
-            // Umbral de taquicardia: lo manda el acuse "param" como
-            // "taquicardia" y el resultado como "umbralTaq".
-            int umbral = json.optInt("taquicardia", -1);
-            if (umbral < 0) {
-                umbral = json.optInt("umbralTaq", -1);
+            Tipo tipo = Tipo.valueOf(json.getString("evento").toUpperCase(Locale.ROOT));
+            if (tipo == Tipo.ONDA_MUESTREO) return null;
+            Evento e = new Evento(tipo, json, null);
+            if (tipo == Tipo.RESULTADO || tipo == Tipo.MUESTRA) {
+                if (e.getBpm() < 0 || e.getLatidos() < 0) return null;
+                if (tipo == Tipo.MUESTRA && (e.getRestantes() < 0 || e.getRestantes() > 30)) return null;
             }
-
-            return new Evento(tipo,
-                    json.optInt("bpm", 0),
-                    json.optInt("latidos", 0),
-                    json.optInt("restantes", -1),
-                    json.optInt("edad", -1),
-                    umbral,
-                    0,
-                    null,
-                    estado,
-                    estadoCrudo,
-                    texto(json, "nivel"),
-                    texto(json, "nota"),
-                    texto(json, "imc"));
-        } catch (JSONException e) {
+            return e;
+        } catch (JSONException | IllegalArgumentException ex) {
             return null;
         }
     }
 
-    /** Lee un campo de texto; null si no existe o viene vacio. */
-    private static String texto(JSONObject json, String clave) {
-        if (!json.has(clave)) {
-            return null;
-        }
-        String valor = json.optString(clave, "");
-        return valor.isEmpty() ? null : valor;
+    public boolean coincideCon(Configuracion perfil) {
+        return entero(json.opt("bpmMin")) == perfil.getUmbralBajo()
+                && entero(json.opt("bpmMax")) == perfil.getUmbralAlto()
+                && entero(json.opt("menor")) == (perfil.getRango().menor ? 1 : 0);
     }
 
-    private static Tipo tipoDe(String nombre) {
-        switch (nombre) {
-            case "ready":
-                return Tipo.READY;
-            case "inicio":
-                return Tipo.INICIO;
-            case "param":
-                return Tipo.PARAM;
-            case "muestra":
-                return Tipo.MUESTRA;
-            case "onda":
-                return Tipo.ONDA;
-            case "resultado":
-                return Tipo.RESULTADO;
-            case "error":
-                return Tipo.ERROR;
-            default:
-                return Tipo.DESCONOCIDO;
-        }
-    }
-
-    public Tipo getTipo() {
-        return tipo;
-    }
-
-    public int getBpm() {
-        return bpm;
-    }
-
-    public int getLatidos() {
-        return latidos;
-    }
-
-    /** Segundos restantes de la prueba; -1 si la linea no lo trae. */
-    public int getRestantes() {
-        return restantes;
-    }
-
-    /** Edad devuelta por el acuse "param"; -1 si no viene. */
-    public int getEdad() {
-        return edad;
-    }
-
-    /** Umbral de taquicardia que el Arduino declara al responder "param". */
-    public int getTaquicardia() {
-        return taquicardia;
-    }
-
-    public long getTiempo() {
-        return tiempo;
-    }
-
-    public int[] getMuestras() {
-        return (muestras == null) ? null : muestras.clone();
-    }
-
-    public EstadoMedicion getEstado() {
-        return estado;
-    }
-
-    public String getEstadoCrudo() {
-        return estadoCrudo;
-    }
-
-    /** Nivel de condicion fisica que calcula el firmware; null si no aplica. */
-    public String getNivel() {
-        return nivel;
-    }
-
-    /** Aviso extra del firmware (p. ej. bradicardia fisiologica); null si no hay. */
-    public String getNota() {
-        return nota;
-    }
-
-    /** Categoria de IMC con la FC esperada; null si no aplica. */
-    public String getImc() {
-        return imc;
-    }
-
-    public boolean esOndaDisponible() {
-        return "on".equals(estadoCrudo);
-    }
+    public Tipo getTipo() { return tipo; }
+    public int getBpm() { return entero(json.opt("bpm")); }
+    public int getLatidos() { return entero(json.opt("latidos")); }
+    public int getRestantes() { return entero(json.opt("restantes")); }
+    public int getTiempo() { return entero(json.opt("t")); }
+    public int[] getMuestras() { return muestras == null ? null : muestras.clone(); }
+    public EstadoMedicion getEstado() { return EstadoMedicion.desdeArduino(json.optString("estado")); }
+    public boolean esOndaDisponible() { return "on".equals(json.optString("estado")); }
 }

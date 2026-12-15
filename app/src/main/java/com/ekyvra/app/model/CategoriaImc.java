@@ -2,7 +2,7 @@ package com.ekyvra.app.model;
 
 /**
  * Categoria de IMC con los limites de la Seccion 7 de la guia clinica:
- * 18.5 / 25 / 30, los mismos que la tabla IMC_LIMITE de EKYVRA.ino.
+ * 18.5 / 25 / 30 en adultos.
  */
 public enum CategoriaImc {
 
@@ -17,7 +17,7 @@ public enum CategoriaImc {
         this.etiqueta = etiqueta;
     }
 
-    /** Clasifica un IMC ya redondeado a 1 decimal (mismos limites que el .ino). */
+    /** Clasifica un IMC ya redondeado a 1 decimal. */
     public static CategoriaImc de(double imc) {
         if (imc < Configuracion.IMC_LIMITE_BAJO_PESO) {
             return BAJO_PESO;

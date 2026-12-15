@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -70,6 +71,12 @@ public class MainActivity extends AppCompatActivity
     private Spinner spinnerDispositivos;
     private Button btnConectar;
     private EditText inpEdad;
+    private Spinner unidadEdad;
+    private final Runnable finEspera = () -> {
+        medicion.cancelarEspera();
+        aviso("Sin resultado del Arduino. Revisa la conexión.");
+        configuracion.sincronizar();
+    };
     private EditText inpPeso;
     private EditText inpAltura;
     private Spinner spinnerSexo;
@@ -102,8 +109,8 @@ public class MainActivity extends AppCompatActivity
         // Ensamblado: un unico servicio Bluetooth compartido por los 3 controladores
         Hc05BluetoothService servicio = new Hc05BluetoothService();
         conexion = new ControladorConexion(servicio);
-        medicion = new ControladorMedicion(servicio);
         configuracion = new ControladorConfiguracion(servicio);
+        medicion = new ControladorMedicion(servicio, configuracion);
 
         conexion.agregarObservador(this);
         medicion.agregarObservador(this);
@@ -129,6 +136,7 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        btnReiniciar.removeCallbacks(finEspera);
         medicion.getHistorial().eliminarObservador(this);
         conexion.eliminarObservador(this);
         medicion.eliminarObservador(this);
@@ -150,6 +158,7 @@ public class MainActivity extends AppCompatActivity
         spinnerDispositivos = findViewById(R.id.spinnerDispositivos);
         btnConectar = findViewById(R.id.btnConectar);
         inpEdad = findViewById(R.id.inpEdad);
+        unidadEdad = findViewById(R.id.unidadEdad);
         inpPeso = findViewById(R.id.inpPeso);
         inpAltura = findViewById(R.id.inpAltura);
         spinnerSexo = findViewById(R.id.spinnerSexo);
@@ -194,13 +203,14 @@ public class MainActivity extends AppCompatActivity
             conexion.conectar(seleccionado.getDireccion());
         });
 
-        // Pestana Configurar: "Aplicar" manda el perfil con el IMC calculado
+        findViewById(R.id.btnSincronizar).setOnClickListener(v -> configuracion.sincronizar());
         findViewById(R.id.btnAplicar).setOnClickListener(v -> aplicarPerfil());
         findViewById(R.id.btnReset).setOnClickListener(v -> restablecerPerfil());
 
         btnReiniciar.setOnClickListener(v -> {
             ondaView.limpiar();
             medicion.reiniciarMedicion();
+            if (medicion.enProceso()) btnReiniciar.postDelayed(finEspera, 38000);
         });
 
         btnGuardar.setOnClickListener(v -> medicion.guardarPendiente());
@@ -228,6 +238,13 @@ public class MainActivity extends AppCompatActivity
         };
         inpPeso.addTextChangedListener(recalcularImc);
         inpAltura.addTextChangedListener(recalcularImc);
+        inpEdad.addTextChangedListener(recalcularImc);
+        unidadEdad.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) {
+                actualizarVistaImc();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
     }
 
     // ---------------------------------------------------------------
@@ -301,7 +318,10 @@ public class MainActivity extends AppCompatActivity
             int posicion = spinnerCondicion.getSelectedItemPosition();
             CondicionFisica condicion = posicion <= 0 ? null
                     : CondicionFisica.values()[posicion - 1];
-            configuracion.aplicarPerfil(edad, peso, altura, sexo, condicion);
+            Configuracion actual = configuracion.getConfiguracion();
+            configuracion.aplicarPerfil(unidadEdad.getSelectedItemPosition() == 1
+                    ? actual.conPerfilMeses(edad, peso, altura, sexo, condicion)
+                    : actual.conPerfil(edad, peso, altura, sexo, condicion));
         } catch (NumberFormatException e) {
             aviso(getString(R.string.datos_invalidos));
         } catch (IllegalArgumentException e) {
@@ -313,6 +333,7 @@ public class MainActivity extends AppCompatActivity
     /** "Reset": limpia los campos y vuelve a Predeterminado (app y Arduino). */
     private void restablecerPerfil() {
         inpEdad.setText("");
+        unidadEdad.setSelection(0);
         inpPeso.setText("");
         inpAltura.setText("");
         spinnerSexo.setSelection(0);
@@ -330,6 +351,16 @@ public class MainActivity extends AppCompatActivity
             return;
         }
         txtImc.setText(String.format(Locale.US, "%.1f", imc));
+        int edad;
+        try {
+            edad = Integer.parseInt(inpEdad.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            edad = -1;
+        }
+        if (edad < (unidadEdad.getSelectedItemPosition() == 1 ? 216 : 18)) {
+            pintarBadge(txtImcCategoria, getString(R.string.solo_adultos), R.color.estado_senal);
+            return;
+        }
         CategoriaImc categoria = CategoriaImc.de(imc);
         pintarBadge(txtImcCategoria, categoria.getEtiqueta(), colorDe(categoria));
     }
@@ -412,14 +443,7 @@ public class MainActivity extends AppCompatActivity
                     conectado ? R.color.estado_normal : R.color.ekyvra_texto_suave));
             btnConectar.setEnabled(true);
             btnConectar.setText(conectado ? R.string.desconectar : R.string.conectar);
-            if (conectado) {
-                // La app pide aqui la onda; el perfil vigente lo ha pedido ya
-                // ControladorConfiguracion con "Q" (ENVIAR_ONDA = 1 en el .ino)
-                btnReiniciar.setEnabled(true);
-                medicion.solicitarOnda(true);
-            } else {
-                btnReiniciar.setEnabled(false);
-            }
+            actualizarControles();
         });
     }
 
@@ -431,7 +455,9 @@ public class MainActivity extends AppCompatActivity
     public void onProgreso(int bpm, int latidos, int restantes,
                            EstadoMedicion estado, boolean enProceso) {
         enHiloUi(() -> {
-            txtBpm.setText(String.valueOf(bpm));
+            actualizarControles();
+            if (!enProceso) btnReiniciar.removeCallbacks(finEspera);
+            txtBpm.setText(bpm > 0 ? String.valueOf(bpm) : "--");
             if (enProceso) {
                 txtRestantes.setText(restantes >= 0 ? restantes + " s" : "-- s");
                 progressTiempo.setProgress(Math.max(0, restantes));
@@ -476,9 +502,8 @@ public class MainActivity extends AppCompatActivity
                     .append(" bpm - ")
                     .append(medicionGuardable.getEstado().getEtiqueta());
             if (detalle != null) {
-                texto.append(" - ").append(detalle);
+                texto.append("\n").append(detalle);
             }
-            texto.append(" - pulsa Guardar medicion para archivarlo");
             btnGuardar.setEnabled(true);
             txtResultado.setVisibility(View.VISIBLE);
             txtResultado.setText(texto.toString());
@@ -500,12 +525,25 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void pintarConfiguracion(Configuracion actual) {
-        txtConfigActual.setText(actual.getEtiqueta());
+        String rango = getString(R.string.rango, actual.getUmbralBajo(), actual.getUmbralAlto(),
+                configuracion.confirmada() ? "Confirmado" : "Sin confirmar");
+        txtConfigActual.setText(actual.getEtiqueta() + "\n" + rango);
+        ((TextView) findViewById(R.id.txtRango)).setText(rango);
+        actualizarControles();
         int color = ContextCompat.getColor(this, actual.esPredeterminado()
                 ? R.color.estado_senal : R.color.ekyvra_acento);
         Drawable fondo = txtConfigActual.getBackground().mutate();
         fondo.setTint(color);
         txtConfigActual.setBackground(fondo);
+    }
+
+    private void actualizarControles() {
+        boolean libre = !medicion.enProceso();
+        btnReiniciar.setEnabled(libre && configuracion.confirmada());
+        findViewById(R.id.btnAplicar).setEnabled(libre);
+        findViewById(R.id.btnReset).setEnabled(libre);
+        findViewById(R.id.btnSincronizar).setVisibility(libre && conexion.conectado()
+                && !configuracion.confirmada() ? View.VISIBLE : View.GONE);
     }
 
     // ---------------------------------------------------------------

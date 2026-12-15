@@ -1,0 +1,2 @@
+#pragma once
+const int SSD1306_BLACK = 0, SSD1306_WHITE = 1, SSD1306_SWITCHCAPVCC = 2;

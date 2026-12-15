@@ -105,6 +105,20 @@
                         android:text="@string/estado_desconectado"
                         android:textColor="@color/ekyvra_texto_suave"
                         android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/txtRango"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnSincronizar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/sincronizar"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- ===================== ONDA Y MEDICION ===================== -->
@@ -316,7 +330,13 @@
                             android:inputType="number"
                             android:maxLines="1" />
 
-                        <!-- Refleja el estado "Predeterminado" en pantalla -->
+                        <Spinner
+                            android:id="@+id/unidadEdad"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:entries="@array/unidades_edad" />
+                    </LinearLayout>
+
                         <TextView
                             android:id="@+id/txtConfigActual"
                             android:layout_width="wrap_content"
@@ -330,7 +350,6 @@
                             android:textColor="@android:color/white"
                             android:textSize="12sp"
                             android:textStyle="bold" />
-                    </LinearLayout>
 
                     <!-- Peso + altura -->
                     <LinearLayout

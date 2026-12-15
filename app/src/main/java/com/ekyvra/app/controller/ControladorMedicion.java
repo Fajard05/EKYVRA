@@ -1,6 +1,8 @@
 package com.ekyvra.app.controller;
 
 import com.ekyvra.app.bluetooth.BluetoothService;
+import com.ekyvra.app.model.ClasificadorCondicionFisica;
+import com.ekyvra.app.model.CondicionFisica;
 import com.ekyvra.app.model.Configuracion;
 import com.ekyvra.app.model.EstadoMedicion;
 import com.ekyvra.app.model.HistorialFifo;
@@ -11,246 +13,162 @@ import com.ekyvra.app.protocol.Evento;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Controlador de la medicion: mantiene el estado de la prueba en curso, el
- * resultado pendiente de guardar y el historico FIFO de 15 muestras.
- *
- * Se suscribe al servicio Bluetooth (patron Observer) y traduce cada evento del
- * Arduino en cambios de modelo + avisos a la vista, sin saber nada de widgets.
- */
+/** Solo acepta datos entre el inicio solicitado y su resultado, con el perfil confirmado al pulsar R. */
 public final class ControladorMedicion implements BluetoothService.Observador {
-
-    /** Todo lo que la vista necesita pintar de la seccion de medicion. */
     public interface Observador {
-        /** Progreso 1 Hz de la prueba (o su fin). */
-        void onProgreso(int bpm, int latidos, int restantes,
-                        EstadoMedicion estado, boolean enProceso);
-
-        /** Lote de muestras de la onda (solo si el Arduino tiene ENVIAR_ONDA = 1). */
+        void onProgreso(int bpm, int latidos, int restantes, EstadoMedicion estado, boolean enProceso);
         void onOnda(int[] muestras);
-
-        /** true si el modulo confirmo que envia la onda. */
         void onDisponibilidadOnda(boolean disponible);
-
-        /**
-         * Resultado listo para guardar; null al guardarlo o descartarlo.
-         *
-         * @param detalle todo lo que el firmware calculo ademas del BPM y el
-         *        estado (nivel de condicion fisica, categoria de IMC, nota);
-         *        null si no aporto nada extra
-         */
         void onResultadoPendiente(Medicion medicion, String detalle);
-
-        /** Aviso corto para el usuario (errores, cambios de enlace...). */
         void onMensaje(String mensaje);
     }
 
     private final BluetoothService servicio;
+    private final ControladorConfiguracion configuracion;
     private final HistorialFifo historial = new HistorialFifo();
     private final List<Observador> observadores = new ArrayList<>();
-
-    private boolean enProceso = false;
-    private boolean ondaDisponible = false;
-
-    /** Umbrales vigentes en el Arduino; el acuse "param" actualiza el alto. */
-    private int umbralBajo = Configuracion.UMBRAL_BAJO_PREDETERMINADO;
-    private int umbralAlto = Configuracion.UMBRAL_ALTO_PREDETERMINADO;
-
-    /** Ultimo resultado recibido y aun no guardado por el usuario. */
+    private Configuracion perfilEnCurso;
+    private boolean iniciada;
+    private boolean ondaDisponible;
+    private int ultimoTiempo;
     private Medicion pendiente;
 
-    public ControladorMedicion(BluetoothService servicio) {
+    public ControladorMedicion(BluetoothService servicio, ControladorConfiguracion configuracion) {
         this.servicio = servicio;
+        this.configuracion = configuracion;
         servicio.agregarObservador(this);
     }
 
-    public HistorialFifo getHistorial() {
-        return historial;
+    public HistorialFifo getHistorial() { return historial; }
+    public Medicion getPendiente() { return pendiente; }
+    public boolean enProceso() { return perfilEnCurso != null; }
+
+    public void agregarObservador(Observador o) {
+        if (!observadores.contains(o)) observadores.add(o);
     }
 
-    public Medicion getPendiente() {
-        return pendiente;
-    }
+    public void eliminarObservador(Observador o) { observadores.remove(o); }
 
-    public boolean hayResultadoPendiente() {
-        return pendiente != null;
-    }
-
-    /** Boton "Guardar medicion": pasa el resultado al historico FIFO. */
     public void guardarPendiente() {
-        if (pendiente == null) {
-            avisar("No hay ninguna medicion para guardar");
-            return;
-        }
+        if (pendiente == null) return;
         historial.agregar(pendiente);
         pendiente = null;
-        avisarResultado(null, null);
-        avisar("Medicion guardada en el historico");
+        for (Observador o : observadores) o.onResultadoPendiente(null, null);
+        avisar("Medición guardada en el historial");
     }
 
-    /** Boton "Reiniciar medicion": manda "R" al Arduino. */
     public void reiniciarMedicion() {
+        if (enProceso() || !configuracion.confirmada()) return;
+        perfilEnCurso = configuracion.getConfiguracion();
+        iniciada = false;
+        ultimoTiempo = -1;
+        pendiente = null;
+        for (Observador o : observadores) o.onResultadoPendiente(null, null);
+        progreso(0, 0, -1, EstadoMedicion.EN_PROCESO);
         servicio.enviar(Comandos.reiniciarMedicion());
     }
 
-    /** Pide o corta la transmision de la onda. */
-    public void solicitarOnda(boolean activa) {
-        servicio.enviar(Comandos.activarOnda(activa));
+    public void cancelarEspera() {
+        if (!enProceso()) return;
+        perfilEnCurso = null;
+        progreso(0, 0, -1, EstadoMedicion.EN_PROCESO);
     }
-
-    public void agregarObservador(Observador observador) {
-        if (observador != null && !observadores.contains(observador)) {
-            observadores.add(observador);
-        }
-    }
-
-    public void eliminarObservador(Observador observador) {
-        observadores.remove(observador);
-    }
-
-    // ---------------------------------------------------------------
-    //  BluetoothService.Observador
-    // ---------------------------------------------------------------
 
     @Override
     public void onConexionCambiada(boolean conectado, String detalle) {
-        if (!conectado && enProceso) {
-            enProceso = false;
-            avisarProgreso(0, 0, -1, EstadoMedicion.EN_PROCESO, false);
+        if (!conectado) {
+            cancelarEspera();
+            disponibilidad(false);
         }
     }
 
     @Override
     public void onLineaRecibida(String linea) {
-        Evento evento = Evento.parse(linea);
-        if (evento == null) {
-            return;                       // basura del enlace: se ignora
-        }
-        switch (evento.getTipo()) {
+        Evento e = Evento.parse(linea);
+        if (e == null || !servicio.conectado()) return;
+        switch (e.getTipo()) {
             case READY:
-                enProceso = false;
-                avisar("Arduino listo");
+                cancelarEspera();
+                disponibilidad(false);
                 break;
-
             case INICIO:
-                enProceso = true;
-                avisarProgreso(0, 0, 30, EstadoMedicion.EN_PROCESO, true);
+                if (!enProceso()) return;
+                iniciada = true;
+                progreso(0, 0, 30, EstadoMedicion.EN_PROCESO);
                 break;
-
             case MUESTRA:
-                enProceso = true;
-                avisarProgreso(evento.getBpm(), evento.getLatidos(), evento.getRestantes(),
-                        EstadoMedicion.EN_PROCESO, true);
+                if (!enProceso() || !iniciada) return;
+                progreso(e.getBpm(), e.getLatidos(), e.getRestantes(), EstadoMedicion.EN_PROCESO);
                 break;
-
             case RESULTADO:
-                enProceso = false;
-                // El resultado trae el umbral vigente ("umbralTaq")
-                if (evento.getTaquicardia() > 0) {
-                    umbralAlto = evento.getTaquicardia();
-                }
-                crearPendiente(evento);
+                if (enProceso() && iniciada) finalizar(e);
                 break;
-
-            case PARAM:
-                if (evento.getTaquicardia() > 0) {
-                    umbralAlto = evento.getTaquicardia();
-                }
-                break;
-
             case ONDA:
-                ondaDisponible = evento.esOndaDisponible();
-                avisarOndaDisponible(ondaDisponible);
+                disponibilidad(e.esOndaDisponible());
                 break;
-
             case ONDA_MUESTREO:
-                int[] muestras = evento.getMuestras();
-                if (muestras != null && muestras.length > 0) {
-                    for (Observador observador : observadores) {
-                        observador.onOnda(muestras);
-                    }
-                }
+                if (!enProceso() || !iniciada || !ondaDisponible
+                        || e.getTiempo() <= ultimoTiempo || e.getTiempo() > 30000) return;
+                ultimoTiempo = e.getTiempo();
+                for (Observador o : observadores) o.onOnda(e.getMuestras());
                 break;
-
             case ERROR:
-                avisar("El Arduino no reconocio el comando");
+                cancelarEspera();
+                avisar("Arduino rechazó el comando. Espera a que termine y vuelve a sincronizar.");
                 break;
-
             default:
                 break;
         }
     }
 
-    /** Monta la Medicion final con los umbrales vigentes en ese momento. */
-    private void crearPendiente(Evento evento) {
-        EstadoMedicion estado = evento.getEstado();
-        if (estado == null) {
-            estado = EstadoMedicion.SIN_SENAL;
+    private void finalizar(Evento e) {
+        Configuracion perfil = perfilEnCurso;
+        EstadoMedicion estado = perfil.getRango().clasificar(e.getBpm());
+        // Ventana de 30 s y tiempo mínimo entre latidos de 275 ms.
+        if (!e.coincideCon(perfil) || estado != e.getEstado()
+                || e.getLatidos() > 110 || e.getBpm() != e.getLatidos() * 2) {
+            cancelarEspera();
+            avisar("Resultado incoherente. Repite la medición.");
+            configuracion.sincronizar();
+            return;
         }
-        if (pendiente != null) {
-            avisar("Resultado anterior descartado (no se habia guardado)");
+        perfilEnCurso = null;
+        progreso(e.getBpm(), e.getLatidos(), 0, estado);
+        if (estado == EstadoMedicion.SIN_SENAL) {
+            avisar("Sin señal. Comprueba el contacto con el sensor.");
+            return;
         }
-        pendiente = new Medicion(System.currentTimeMillis(),
-                evento.getBpm(),
-                evento.getLatidos(),
-                estado,
-                umbralBajo,
-                umbralAlto);
-        avisarResultado(pendiente, detalleDe(evento));
-        avisarProgreso(evento.getBpm(), evento.getLatidos(), 0, estado, false);
+        pendiente = new Medicion(System.currentTimeMillis(), e.getBpm(), e.getLatidos(), estado,
+                perfil.getUmbralBajo(), perfil.getUmbralAlto());
+        String detalle = detalleDe(perfil, e.getBpm());
+        for (Observador o : observadores) o.onResultadoPendiente(pendiente, detalle);
     }
 
-    /**
-     * Junta lo que el firmware calculo ademas del BPM y el estado
-     * (nivel de condicion fisica, categoria de IMC y nota), de forma que
-     * la vista pueda mostrar el resultado completo sin volver a parsear.
-     */
-    private static String detalleDe(Evento evento) {
-        StringBuilder detalle = new StringBuilder();
-        if (evento.getNivel() != null) {
-            detalle.append("Nivel: ").append(evento.getNivel());
+    private static String detalleDe(Configuracion perfil, int bpm) {
+        StringBuilder detalle = new StringBuilder("Referencia: ")
+                .append(perfil.getUmbralBajo()).append("–").append(perfil.getUmbralAlto()).append(" BPM");
+        if (perfil.getImc() != null) {
+            detalle.append("\nIMC: ").append(perfil.getImc());
+            if (perfil.getCategoriaImc() != null) detalle.append(" · ").append(perfil.getCategoriaImc().getEtiqueta());
         }
-        if (evento.getImc() != null) {
-            if (detalle.length() > 0) {
-                detalle.append(" - ");
-            }
-            detalle.append(evento.getImc());
+        if (perfil.getCondicion() != null) {
+            detalle.append("\nCondición declarada: ").append(perfil.getCondicion().getEtiqueta());
         }
-        if (evento.getNota() != null) {
-            if (detalle.length() > 0) {
-                detalle.append(" - ");
-            }
-            detalle.append(evento.getNota());
-        }
-        return (detalle.length() == 0) ? null : detalle.toString();
+        CondicionFisica estimada = ClasificadorCondicionFisica.estimar(perfil, bpm);
+        if (estimada != null) detalle.append("\nCondición estimada: ").append(estimada.getEtiqueta());
+        return detalle.toString();
     }
 
-    // ---------------------------------------------------------------
-    //  Avisos a la vista
-    // ---------------------------------------------------------------
-
-    private void avisarProgreso(int bpm, int latidos, int restantes,
-                                EstadoMedicion estado, boolean activa) {
-        for (Observador observador : new ArrayList<>(observadores)) {
-            observador.onProgreso(bpm, latidos, restantes, estado, activa);
-        }
+    private void progreso(int bpm, int latidos, int restantes, EstadoMedicion estado) {
+        for (Observador o : observadores) o.onProgreso(bpm, latidos, restantes, estado, enProceso());
     }
 
-    private void avisarResultado(Medicion medicion, String detalle) {
-        for (Observador observador : new ArrayList<>(observadores)) {
-            observador.onResultadoPendiente(medicion, detalle);
-        }
-    }
-
-    private void avisarOndaDisponible(boolean disponible) {
-        for (Observador observador : new ArrayList<>(observadores)) {
-            observador.onDisponibilidadOnda(disponible);
-        }
+    private void disponibilidad(boolean disponible) {
+        ondaDisponible = disponible;
+        for (Observador o : observadores) o.onDisponibilidadOnda(disponible);
     }
 
     private void avisar(String mensaje) {
-        for (Observador observador : new ArrayList<>(observadores)) {
-            observador.onMensaje(mensaje);
-        }
+        for (Observador o : observadores) o.onMensaje(mensaje);
     }
 }

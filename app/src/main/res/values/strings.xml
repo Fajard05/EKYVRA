@@ -21,11 +21,18 @@
 
     <!-- Configuracion (pestana Configurar) -->
     <string name="seccion_perfil">Perfil</string>
-    <string name="hint_edad">Edad (anos)</string>
+    <string name="hint_edad">Edad</string>
+    <string-array name="unidades_edad">
+        <item>Años</item>
+        <item>Meses</item>
+    </string-array>
+    <string name="sincronizar">Reintentar sincronización</string>
+    <string name="rango">%1$d–%2$d BPM · %3$s</string>
+    <string name="solo_adultos">Categoría solo para adultos</string>
     <string name="hint_peso">Peso (kg)</string>
     <string name="hint_altura">Altura (cm)</string>
     <string name="label_sexo">Sexo</string>
-    <string name="label_condicion">Condicion fisica</string>
+    <string name="label_condicion">Condición declarada</string>
     <string name="sexo_masculino">Masculino</string>
     <string name="sexo_femenino">Femenino</string>
     <string name="sin_declarar">Sin declarar</string>
@@ -36,15 +43,15 @@
     <string name="datos_invalidos">Revisa los datos: solo numeros en edad, peso y altura</string>
     <string name="peso_invalido">Introduce el peso en kg (entre 1 y 300)</string>
     <string name="altura_invalida">Introduce la altura en cm (entre 30 y 250)</string>
-    <string name="rangos_perfil">Rangos: edad 1-120 anos - peso 1-300 kg - altura 30-250 cm</string>
-    <string name="rangos_imc">IMC: menos de 18.5 bajo peso - 18.5-24.9 normopeso - 25-29.9 sobrepeso - 30 o mas obesidad</string>
+    <string name="rangos_perfil">Edad: 1–120 años. Para menores de 2 años usa meses cumplidos (desde 0). Peso: 1–300 kg. Altura: 30–250 cm.</string>
+    <string name="rangos_imc">IMC en adultos: menos de 18,5 bajo peso · 18,5–24,9 normopeso · 25–29,9 sobrepeso · desde 30 obesidad</string>
 
     <!-- Indice de masa corporal (lo calcula la app) -->
     <string name="imc_titulo">IMC</string>
     <string name="imc_unidad">kg/m²</string>
     <string name="imc_sin_valor">--</string>
     <string name="imc_sin_categoria">Sin datos</string>
-    <string name="imc_ayuda">El indice de masa corporal se calcula aqui (peso / altura²) y se envia al modulo Bluetooth junto con el perfil.</string>
+    <string name="imc_ayuda">El IMC se calcula en el móvil. Arduino recibe el rango de BPM y si el perfil es de un menor.</string>
 
     <!-- Medicion -->
     <string name="seccion_medicion">Onda y medicion en proceso</string>

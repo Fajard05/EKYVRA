@@ -3,8 +3,7 @@ package com.ekyvra.app.model;
 /**
  * Sexo declarado en la configuracion.
  *
- * El codigo es el literal que viaja en el JSON y lo que entiende el Arduino
- * (ver buscarSexo() en EKYVRA.ino): acepta "m"/"f" o 0/1.
+ * Se usa localmente en la tabla de condición física.
  */
 public enum Sexo {
 
@@ -19,7 +18,7 @@ public enum Sexo {
         this.etiqueta = etiqueta;
     }
 
-    /** Literal corto que se envia al modulo Bluetooth. */
+    /** Literal corto del perfil. */
     public String getCodigo() {
         return codigo;
     }

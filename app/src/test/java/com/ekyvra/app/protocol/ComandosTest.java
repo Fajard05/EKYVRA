@@ -20,11 +20,7 @@ public class ComandosTest {
         assertEquals("Q", Comandos.consultarPerfil().aCadena());
     }
 
-    /**
-     * El firmware amplia _SS_MAX_RX_BUFF a 128 bytes porque el perfil completo
-     * no cabia en los 64 por defecto de SoftwareSerial: si alguna vez crece el
-     * JSON por encima de 127 bytes volvera a truncarse alla (sin '\n' final).
-     */
+    /** SoftwareSerial reserva una posición de las 64 y también recibe el salto de línea. */
     @Test
     public void ningunComandoSuperaElBufferDeRecepcionDelArduino() {
         Configuracion perfilMaximo = Configuracion.predeterminada()
@@ -35,34 +31,32 @@ public class ComandosTest {
                 Comandos.consultarEstado(),
                 Comandos.consultarPerfil(),
                 Comandos.guardarPerfil(perfilMaximo),
+                Comandos.guardarPerfil(Configuracion.predeterminada().conEdad(1)),
                 Comandos.restablecerPredeterminado(),
                 Comandos.activarOnda(true),
                 Comandos.activarOnda(false)
         };
         for (Comando comando : comandos) {
             String linea = comando.aCadena();
-            assertTrue("Demasiado largo para el Arduino: " + linea.length() + " > 127",
-                    linea.length() <= 127);
+            assertTrue("Demasiado largo para el Arduino: " + linea, linea.length() + 1 <= 63);
         }
     }
 
     @Test
-    public void elPerfilMontaElJsonDelArduinoConElImcYaCalculado() {
+    public void soloSeEnvianLosLimitesYElTipoDePerfil() {
         Configuracion perfil = Configuracion.predeterminada()
                 .conPerfil(30, 70.0, 170.0, Sexo.HOMBRE, CondicionFisica.BUENA);
 
-        assertEquals("{\"cmd\":\"perfil\",\"edad\":30,\"peso\":70.0,\"altura\":170.0,"
-                        + "\"sexo\":\"m\",\"imc\":24.2,\"fit\":2}",
+        assertEquals("{\"cmd\":\"perfil\",\"bpmMin\":60,\"bpmMax\":100,\"menor\":0}",
                 Comandos.guardarPerfil(perfil).aCadena());
     }
 
     @Test
     public void sinCondicionFisicaNoSeEnviaElCampoFit() {
         Configuracion perfil = Configuracion.predeterminada()
-                .conPerfil(45, 58.5, 165.0, Sexo.MUJER, null);
+                .conPerfil(10, 32, 140, Sexo.MUJER, null);
 
-        assertEquals("{\"cmd\":\"perfil\",\"edad\":45,\"peso\":58.5,\"altura\":165.0,"
-                        + "\"sexo\":\"f\",\"imc\":21.5}",
+        assertEquals("{\"cmd\":\"perfil\",\"bpmMin\":67,\"bpmMax\":103,\"menor\":1}",
                 Comandos.guardarPerfil(perfil).aCadena());
     }
 
@@ -100,7 +94,7 @@ public class ComandosTest {
         } catch (IllegalArgumentException esperada) {
             // correcto
         }
-        // IMC resultante fuera de rango (acepta 5.0 .. 80.0 el .ino)
+        // IMC resultante fuera de rango
         try {
             Configuracion.predeterminada().conPerfil(30, 1.0, 250.0, Sexo.HOMBRE, null);
             fail("Debio rechazar el IMC 0.0");

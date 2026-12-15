@@ -13,7 +13,7 @@ public enum EstadoMedicion {
 
     EN_PROCESO("En proceso", "Medicion en curso: todavia no hay resultado"),
 
-    NORMAL("Normal", "Sin afectacion: el ritmo quedo dentro del rango normal"),
+    NORMAL("Normal", "Dentro del rango de referencia"),
 
     BRADICARDIA("Bradicardia", "Corazon lento: por debajo del umbral bajo"),
 

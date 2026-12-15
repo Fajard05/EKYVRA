@@ -36,6 +36,7 @@ dependencies {
 
     // Pruebas de logica pura (modelo y protocolo), sin Android.
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
 }
 
 // Android Studio pide esta tarea al sincronizar (fase BASE_SCRIPT_MODEL_PHASE,

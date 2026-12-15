@@ -1,11 +1,7 @@
 package com.ekyvra.app.model;
 
 /**
- * Condicion fisica que declara el usuario.
- *
- * Los 6 niveles y su orden coinciden exactamente con la tabla FC_FIT de
- * EKYVRA.ino: 0 = Excelente ... 5 = Baja condicion. Es un registro declarado,
- * NO un diagnostico (igual que en el firmware).
+ * Escala local de condición física declarada o estimada según la guía.
  */
 public enum CondicionFisica {
 
@@ -24,7 +20,7 @@ public enum CondicionFisica {
         this.etiqueta = etiqueta;
     }
 
-    /** Valor de "fit" en el JSON (0..5), el que espera el Arduino. */
+    /** Índice en la tabla de referencia. */
     public int getNivel() {
         return nivel;
     }

@@ -1,160 +1,121 @@
 # EKYVRA
 
-App Android (Java) que mide el pulso a través de un Arduino con sensor, display OLED
-y módulo Bluetooth **HC-05**, siguiendo el patrón **MVC**, con **SOLID** y patrones
-de diseño donde aportan.
+Monitor educativo del pulso óptico con Android, Arduino Uno, OLED y Bluetooth HC-05.
+La onda representa la señal óptica filtrada del sensor. No es un electrocardiograma.
 
-```
-EKYVRA/                     ← sketch de Arduino (se abre con el IDE de Arduino)
-├── EKYVRA.ino              ← firmware: medición 30 s + OLED + LEDs + HC-05
-└── app/                    ← proyecto Android (abrir esta carpeta en Android Studio)
-    ├── build.gradle
-    └── src/main/java/com/ekyvra/app/
-        ├── model/          ← Modelo: datos y reglas (sin Android)
-        ├── protocol/       ← comandos y eventos del enlace Bluetooth
-        ├── bluetooth/      ← acceso real al HC-05 (puerto SPP)
-        ├── controller/     ← Controlador: une modelo, protocolo y vista
-        └── view/           ← Vista: Activity, layout XML y widgets propios
-```
+## Primera prueba con el equipo real
 
-## Pantalla (estética pedida)
+Actualiza **el firmware y el APK juntos**. El protocolo anterior enviaba datos personales;
+ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
 
-Debajo del título **`EKYVRA`** hay dos pestañas con indicador, como una carpeta:
+1. Abre `EKYVRA/EKYVRA.ino` en el IDE de Arduino. Si partes del repositorio, copia
+   `EKYVRA.ino` a una carpeta llamada `EKYVRA` si el IDE lo solicita. Selecciona
+   Arduino Uno e instala **Adafruit SSD1306**, **Adafruit GFX** y **Adafruit BusIO**.
+2. Comprueba el montaje: sensor en A0, OLED I²C 128×64 en `0x3C`, LED verde en
+   D8, amarillo en D9 y rojo en D10. HC-05 TX → D2; D3 → divisor de tensión
+   → HC-05 RX. Masa común y UART a **9600 baudios**. Carga el sketch.
+3. Instala `EKYVRA.apk` en el teléfono. Empareja el HC-05 en los ajustes de
+   Bluetooth y concede los permisos al abrir la app. Elige el módulo y pulsa **Conectar**.
+4. En **Configurar**, introduce edad, peso en kg, altura en cm y sexo. La condición
+   declarada es opcional. Para menores de dos años usa meses cumplidos. Pulsa **Aplicar**.
+   Sin perfil, **Reset** usa la referencia adulta predeterminada de 60–100 BPM.
+5. Comprueba que aparece **Confirmado** junto al rango. Si no llega el acuse, verifica
+   la versión del firmware, el enlace y la velocidad; usa **Reintentar sincronización**
+   cuando la placa esté libre. El botón **Tomar muestra** espera la confirmación.
+6. Apoya el dedo en el sensor antes de pulsar **Tomar muestra**. Mantenlo quieto
+   durante la calibración (1,5 s) y los 30 s siguientes. Comprueba que aparecen
+   la onda y los BPM en ambas pantallas. El móvil recibe menos puntos que la OLED.
+7. Compara BPM y estado final en ambas pantallas. El LED indica bajo (amarillo),
+   normal (verde) o alto (rojo). Si no se contó ningún latido, se indica **Sin señal**,
+   se encienden los tres LED durante 2 s y no se guarda un pulso de cero.
+8. Pulsa **Guardar medición** antes de comenzar otra. Cambia el perfil y comprueba
+   que la entrada anterior conserva su referencia. El historial guarda las últimas
+   15 mediciones en memoria durante la sesión.
 
-**Pestaña Medición**
-1. **Dispositivo**: spinner con los equipos emparejados + botón Conectar/Desconectar.
-2. **Onda y medición en proceso**: lienzo `OndaView` con la señal, BPM actuales,
-   barra de los 30 s, badge de estado y botones **Tomar muestra** /
-   **Guardar medición** (el primero solo se habilita al conectar).
-3. Botón **Ir a configurar** (salta a la otra pestaña).
-4. **Histórico**: filas FIFO con fecha, **qué BPM se midió** y **cómo afectó**
-   (Normal / Bradicardia / Taquicardia / Bajo o Alto para la edad / Sin señal
-   + umbral). Máximo **15**
-   muestras en memoria; al llegar la 16 se descarta la más antigua.
+## Reglas y responsabilidades
 
-**Pestaña Configurar**
-1. **Edad** + etiqueta **`Predeterminado`** (refleja el estado real del Arduino),
-   **Peso (kg)** y **Altura (cm)**.
-2. **Sexo** (Masculino / Femenino) y **Condición física** con los 6 niveles
-   establecidos en la guía (Excelente, Muy buena, Buena, Promedio, Por debajo
-   del promedio, Baja condición) + *Sin declarar*.
-3. **IMC calculado por la app** (`peso / altura²`), redondeado a 1 decimal, con
-   su categoría y colores: **Bajo peso** < 18.5 · **Normopeso** 18.5-24.9 ·
-   **Sobrepeso** 25-29.9 · **Obesidad** ≥ 30 (los mismos límites que el firmware).
-4. Rangos admitidos a la vista: edad 1-120 años, peso 1-300 kg, altura 30-250 cm,
-   IMC 5.0-80.0.
-5. Botones **Aplicar** (manda el perfil con el IMC) y **Reset**.
-
-## Regla de "Predeterminado"
-
-La app **no envía el perfil** mientras la configuración esté en `Predeterminado`:
-el Arduino sigue con sus valores de fábrica. Solo se transmite cuando el usuario
-pulsa **Aplicar** o **Reset**. Los comandos de sincronización (`Q`, `onda`) sí se
-mandan siempre, porque no cambian el perfil: solo lo consultan.
-
-| Botón / momento | Comando enviado | Efecto en el Arduino |
-|---|---|---|
-| Al conectar y al recibir `ready` | `Q` | `acusarPerfil()` devuelve el perfil realmente cargado (`{"evento":"param",...}`) |
-| Al conectar | `{"cmd":"onda","on":1}` | pide la onda; responde `on` (`ENVIAR_ONDA = 1`, decimado 1 de 3 a 9600 baud) |
-| **Aplicar** | `{"cmd":"perfil","edad":N,"peso":P,"altura":A,"sexo":"m","imc":I,"fit":F}` | `aplicarPerfil()` guarda edad/sexo/IMC/condición y responde `{"evento":"param",...}` |
-| **Reset** | `{"cmd":"reset"}` | `restaurarPredeterminados()` borra el perfil (`"edad":0` en el acuse = Predeterminado) |
-| **Tomar muestra** | `R` | arranca la prueba de 30 s (`{"evento":"inicio",...}`) |
-
-`peso` y `altura` viajan como dato informativo: el IMC lo calcula la app y el
-Arduino solo lo clasifica. `fit` se omite si el usuario no declaró condición física.
-
-## Flujo completo (app ↔ Arduino)
-
-| # | Paso | App | Arduino |
-|---|---|---|---|
-| 1 | Conectar | botón **Conectar** → manda `Q` y `{"cmd":"onda","on":1}` | contesta `param` + `onda` |
-| 2 | Datos o predeterminado | rellena el perfil (**Aplicar**) o lo deja en **Predeterminado** | — |
-| 3 | Recibir datos | envía `{"cmd":"perfil",...}` o `{"cmd":"reset"}` | `aplicarPerfil()` / `restaurarPredeterminados()` |
-| 4 | Notificar recepción | aviso **"Arduino confirmo la recepcion (…)"** | acuse `{"evento":"param",...}` |
-| 5 | Tomar muestra | botón **Tomar muestra** → `R` (solo habilitado conectado) | pantalla *"Pulsa 'Tomar muestra'"* → `{"evento":"inicio",...}` |
-| 6 | Muestra en curso | barra 30 s, BPM en vivo y lotes de onda en `OndaView` (11 Hz) | muestrea ~30 Hz y manda `muestra` (1 Hz) + onda |
-| 7 | Resultado | pinta BPM, estado, nivel de condición, IMC y la forma de la onda | `{"evento":"resultado",...}` + LEDs + OLED |
-| 8 | Guardar (opcional) | botón **Guardar** → fila del histórico FIFO (15) | — |
-
-> El firmware **no arranca la medición solo**: en `setup()` queda en reposo
-> (`mostrarEsperando()`) esperando el `R` de la app.
-
-## Protocolo Bluetooth
-
-Una línea por trama, terminada en `\n`, JSON. Ver cabecera de `EKYVRA.ino`.
-
-**App → Arduino:** `R`, `S`, `Q`, `{"cmd":"perfil",...}`, `{"cmd":"reset"}`,
-`{"cmd":"onda","on":N}` (también se acepta `{"cmd":"param","edad":N}` por
-compatibilidad).
-
-**Arduino → App:** `ready`, `inicio`, `param` (acuse; `"edad":0` = Predeterminado),
-`muestra` (1 Hz con `restantes`), `onda`, `resultado`, `error` y el lote de onda
-`{"e":"o","t":..,"v":[..]}`.
-
-> **Tamaño de trama:** el perfil completo llega a ~90 bytes y el buffer por
-> defecto de `SoftwareSerial` es de 64: el sketch lo sube a
-> `_SS_MAX_RX_BUFF 128` **antes** del `#include`. `ComandosTest` comprueba que
-> ningún comando de la app supera los 127 bytes.
-
-## Velocidad de enlace: 9600 vs 115200
-
-El sketch sale a **9600 baud** (velocidad de fábrica del HC-05) y manda la onda
-con `ENVIAR_ONDA 1` **decimando 1 de cada 3** muestras. Hace falta porque
-`SoftwareSerial` **envía de forma bloqueante**: mientras transmite no hay
-`analogRead`, y a 9600 un lote de 10 puntos (~80 bytes) cuesta ~83 ms.
-
-| Magnitud | Valor |
+| Componente | Función |
 |---|---|
-| `oled.display()` (1024 B por I2C a 400 kHz) | 23-30 ms → el muestreo sin onda es **~33 Hz**, no 50 (lo limita la OLED, no el baud) |
-| Enlace a 9600 | 960 B/s |
-| Enlace a 115200 | 11 520 B/s |
-| Lote de onda de 10 puntos (`{"e":"o",...}`) | ~80 bytes → **83 ms** bloqueados a 9600 / **7 ms** a 115200 |
+| Android · `model/` | `Configuracion`, `RangoFrecuenciaCardiaca`, `ClasificadorCondicionFisica`, IMC, estados e historial. |
+| Android · `controller/` | Conexión, sincronización, perfil de cada medición y comprobación del resultado. |
+| Android · `view/` | Pestañas, gráfica `OndaView`, resultado e historial. |
+| Android · `protocol/` y `bluetooth/` | Comandos, eventos y Bluetooth clásico SPP. |
+| Arduino · `EKYVRA.ino` | Lectura A0, media móvil de dos lecturas, detección de flancos, conteo, OLED, LED y telemetría. |
 
-| Opción | Muestreo | Bloqueo | BPM | Onda en la app |
-|---|---|---|---|---|
-| **C · implementada**: 9600 + `ENVIAR_ONDA 1` + `DECIMACION_ONDA 3` | **~30 Hz (−9 %)** | **~9 %** | sin cambio | **~11 Hz**: 5-7 puntos por latido, se lee bien el pulso |
-| A. 9600 + `ENVIAR_ONDA 0` | ~33 Hz | 0 % | sin cambio | no disponible (la propia `OndaView` lo indica); la onda solo se ve en la OLED |
-| B. 9600 + `DECIMACION_ONDA 1` | ~26 Hz (**−22 %**) | **~22 %** | **±1-2 lpm** (ventanas ciegas de 80 ms; el pulso se mantiene > umbral ~250-350 ms) | completa, con saltos de 80 ms |
-| D. 115200 + `DECIMACION_ONDA 1` | ~33 Hz | **~2-3 %** | sin cambio | completa y fluida |
+Las tablas proceden de *Frecuencia cardíaca: valores y factores*, secciones 1, 2, 3 y 7.
+Se usan meses cumplidos, con cambio de fila al alcanzar la edad inicial de la siguiente.
+Los dos extremos del rango de BPM son inclusivos. Por ejemplo, 102 BPM está dentro
+de 67–103 a los 10 años y por encima de 60–100 a partir de los 18.
 
-`DECIMACION_ONDA` se deduce solo de `BT_BAUD` (`3` por debajo de 38400, `1` por
-encima) y se puede forzar a mano. Para pasar a **D** hay que subir el módulo con
-`hc05_config/hc05_config.ino` → `AT+UART=115200,0,0` y poner `DECIMACION_ONDA 1`.
+El IMC se calcula como kg/m², redondeado a un decimal. Solo se aplican las categorías
+adultas (cortes 18,5 / 25 / 30) a partir de 18 años. La condición física estimada es una
+comparación orientativa para adultos con perfil y valores cubiertos por la tabla.
+Se muestra aparte de la declarada. Ninguna modifica los límites de BPM. En los
+solapamientos de la guía se mantiene la convención del proyecto: 65 años pertenece a
+56–65, el último grupo empieza a los 66 y 84 BPM en mujeres de ese grupo entra en «Baja».
 
-> En **B** no se pierden datos del lote: se transmite entero, pero durante
-> esos 80 ms el firmware no muestrea. El BPM apenas se resiente porque el
-> detector de latidos funciona por umbrales, no por muestreo fino.
+## Protocolo de enlace
 
-## Diseño (MVC + SOLID + patrones)
+Una línea por mensaje, terminada en `\n`. Android reenvía el rango al conectar, al
+recibir `ready` tras un reinicio y al aplicar el perfil. Si no hay perfil, envía `reset`.
+El perfil permanece en la memoria de la app. Si se interrumpe la medición, se descarta
+la toma incompleta. El firmware rechaza cambios de rango mientras mide.
 
-| Capa / patrón | Dónde | Por qué |
-|---|---|---|
-| **Modelo** | `model/*` | `Medicion`, `Configuracion`, `EstadoMedicion`, `HistorialFifo`, `Sexo`, `CondicionFisica`, `CategoriaImc`. Inmutables y sin dependencias de Android. |
-| **Vista** | `view/*` | Solo pinta y traduce eventos en widgets; no contiene lógica de negocio. |
-| **Controlador** | `controller/*` | `ControladorConexion`, `ControladorMedicion`, `ControladorConfiguracion`. |
-| **Observer** | `BluetoothService.Observador`, `HistorialFifo.Observador` | El hilo de lectura avisa a los suscriptores sin conocer la Activity. |
-| **Command** | `protocol/Comando` + `Comandos` | Cada acción del usuario es un objeto serializable: el protocolo queda encapsulado. |
-| **Factory** | `Evento.parse(...)` | Convierte una línea JSON en un evento tipado; lo no entendido se ignora. |
-| **Bounded buffer (FIFO)** | `HistorialFifo` | Cola acotada a 15 con expulsión de la más antigua. |
-| **DIP / puerto** | `BluetoothService` | Los controladores dependen de la interfaz; los tests usan un doble falso. |
-| **Value Object** | `Medicion`, `Configuracion`, `EstadoMedicion` | Inmutables, con igualdad por valor y validación en el constructor. |
+Ejemplo de intercambio para un perfil de 10 años (se omiten lotes intermedios):
 
-## Compilar y probar
+```text
+Android → {"cmd":"perfil","bpmMin":67,"bpmMax":103,"menor":1}
+Arduino → {"evento":"param","bpmMin":67,"bpmMax":103,"menor":1}
+Android → {"cmd":"onda","on":1}
+Arduino → {"evento":"onda","estado":"on"}
+Android → R
+Arduino → {"evento":"inicio","estado":"calibrando"}
+Arduino → {"e":"o","t":410,"v":[510,515,528,520,512]}
+Arduino → {"evento":"muestra","bpm":100,"latidos":25,"restantes":15}
+Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmMin":67,"bpmMax":103,"menor":1}
+```
 
-- **Ruta**: Android Studio avisa si la carpeta contiene caracteres no ASCII (`ñ`,
-  tildes) porque en Windows puede romper la compilación. En este equipo hay una
-  copia exacta para compilar en `C:\Users\anmif\AndroidStudioProjects\EKYVRA`
-  (el original en el escritorio es la fuente; ambos deben mantenerse iguales).
-- **Toolchain**: Gradle **9.9.3** (wrapper), Android Gradle Plugin **9.5.3**,
-  `compileSdk 37` (Android 17), `minSdk 21`, `targetSdk 34`, JDK 17+.
-- Abrir la carpeta en **Android Studio → File → Open** y ejecutar en un móvil.
-- Pruebas de lógica: `./gradlew testDebugUnitTest` (24 tests JUnit sobre modelo,
-  protocolo y FIFO) o `./gradlew assembleDebug` para el APK en
-  `app/build/outputs/apk/debug/app-debug.apk`.
-- **Bauds:** `EKYVRA.ino` sale con `BT_BAUD 9600`, `ENVIAR_ONDA 1` y
-  `DECIMACION_ONDA 3` (deducido del baud): la onda funciona en la app **sin
-  tocar el módulo**. Para la onda completa hay que subir el HC-05 a 115200 con
-  `hc05_config/hc05_config.ino` → `AT+UART=115200,0,0` y poner
-  `DECIMACION_ONDA 1` (opción **D** de la sección *Velocidad de enlace*).
-- Permisos: en Android 12+ la app pide `BLUETOOTH_CONNECT` y `BLUETOOTH_SCAN` al
-  arrancar; en anteriores basta con emparejar el HC-05 en los ajustes.
+- `Q` consulta el intervalo; `S` consulta el estado; `{"cmd":"reset"}` restaura
+  60–100 y `menor:0`. El acuse `param` debe coincidir en los tres campos.
+- El móvil espera cada respuesta antes del siguiente comando de sincronización porque
+  `SoftwareSerial` bloquea la recepción mientras transmite. Los comandos compactos
+  caben en el búfer de 64 bytes. Se rechazan perfiles parciales, invertidos o duplicados.
+- La señal usa umbrales adaptativos del 70 % y 30 % de la amplitud, independientes
+  de los límites de BPM. Se transmite una de cada tres lecturas filtradas, en lotes de
+  hasta cinco puntos ADC (0–1023). `t` es el instante del último punto en ms desde
+  el inicio de la toma. `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
+- El resultado de 30 s es `latidos × 2`. La aplicación comprueba que coincidan
+  conteo, BPM, clasificación y rango antes de permitir el guardado.
+
+## Compilar y probar en el PC
+
+Abre en Android Studio la raíz que contiene `settings.gradle`. Usa JDK 17+, SDK
+37.0 y Build Tools 36.0.0. En Windows:
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug
+```
+
+- APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
+- Informe: `app/build/reports/tests/testDebugUnitTest/index.html`.
+- `app/src/test/` contiene las pruebas JUnit y el enlace en memoria. Las dependencias
+  `testImplementation` solo se usan en el PC. El APK utiliza `Hc05BluetoothService`.
+
+Para verificar el sketch sin cargarlo en una placa, desde la carpeta que contiene
+el subdirectorio `EKYVRA` con el sketch y las librerías instaladas:
+
+```text
+arduino-cli compile --fqbn arduino:avr:uno EKYVRA
+```
+
+Para ejecutar las pruebas de firmware desde la raíz del repositorio en Windows
+con un compilador C++ de escritorio:
+
+```powershell
+g++ -std=c++14 -Itests/firmware/dobles tests/firmware/medicion.cpp -o "$env:TEMP\ekyvra-test.exe"
+& "$env:TEMP\ekyvra-test.exe"
+```
+
+Solo este ejecutable de PC proporciona reloj, ADC, OLED y puerto serie de prueba.
+El sketch no incluye `tests/firmware/`. Las pruebas comprueban la lógica; la calidad
+de la señal y la fluidez del enlace se verifican con el montaje real.

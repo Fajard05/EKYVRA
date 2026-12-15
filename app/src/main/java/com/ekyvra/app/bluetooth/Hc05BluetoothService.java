@@ -17,6 +17,8 @@ import java.util.concurrent.Executors;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.os.Handler;
+import android.os.Looper;
 
 /**
  * Implementacion real sobre Bluetooth clasico (perfil SPP, el del HC-05).
@@ -30,6 +32,8 @@ public final class Hc05BluetoothService implements BluetoothService {
     public static final UUID UUID_SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
     private final List<Observador> observadores = new CopyOnWriteArrayList<>();
+    // Serializa los cambios de modelo con las pulsaciones de la interfaz.
+    private final Handler principal = new Handler(Looper.getMainLooper());
     private final ExecutorService hiloEscritura = Executors.newSingleThreadExecutor();
 
     private volatile BluetoothSocket socket;
@@ -57,13 +61,12 @@ public final class Hc05BluetoothService implements BluetoothService {
             avisarConexion(false, "Este telefono no tiene Bluetooth");
             return;
         }
-        if (!adaptador.isEnabled()) {
-            avisarConexion(false, "Activa el Bluetooth del telefono");
-            return;
-        }
-
         BluetoothSocket nuevoSocket = null;
         try {
+            if (!adaptador.isEnabled()) {
+                avisarConexion(false, "Activa el Bluetooth del telefono");
+                return;
+            }
             adaptador.cancelDiscovery();          // la descubrimiento enlentece el enlace
             BluetoothDevice dispositivo = adaptador.getRemoteDevice(direccion);
             nuevoSocket = dispositivo.createRfcommSocketToServiceRecord(UUID_SPP);
@@ -88,18 +91,16 @@ public final class Hc05BluetoothService implements BluetoothService {
                     new InputStreamReader(socketLectura.getInputStream(), StandardCharsets.UTF_8))) {
                 String linea;
                 while ((linea = lector.readLine()) != null) {   // el Arduino separa con \n
-                    for (Observador observador : observadores) {
-                        observador.onLineaRecibida(linea);
-                    }
+                    String recibida = linea;
+                    principal.post(() -> {
+                        if (socket != socketLectura) return;
+                        for (Observador observador : observadores) observador.onLineaRecibida(recibida);
+                    });
                 }
             } catch (IOException e) {
                 // enlace caido o socket cerrado a proposito
             }
-            if (conectado) {
-                conectado = false;
-                socket = null;
-                avisarConexion(false, "Conexion perdida");
-            }
+            principal.post(() -> perderConexion(socketLectura, "Conexion perdida"));
         }, "hilo-lectura-bt");
         hiloLectura = hilo;
         hilo.start();
@@ -110,19 +111,18 @@ public final class Hc05BluetoothService implements BluetoothService {
         if (comando == null) {
             return;
         }
-        if (!conectado || socket == null) {
+        final BluetoothSocket destino = socket;
+        if (!conectado || destino == null) {
             avisarConexion(false, "Sin conexion: conecta el modulo primero");
             return;
         }
-        final BluetoothSocket destino = socket;
         hiloEscritura.execute(() -> {
             try {
                 OutputStream salida = destino.getOutputStream();
                 salida.write((comando.aCadena() + "\n").getBytes(StandardCharsets.UTF_8));
                 salida.flush();
-            } catch (IOException | NullPointerException e) {
-                conectado = false;
-                avisarConexion(false, "Error al enviar: " + mensajeDe(e));
+            } catch (IOException e) {
+                principal.post(() -> perderConexion(destino, "Error al enviar: " + mensajeDe(e)));
             }
         });
     }
@@ -169,6 +169,14 @@ public final class Hc05BluetoothService implements BluetoothService {
         }
     }
 
+    private void perderConexion(BluetoothSocket origen, String mensaje) {
+        if (socket != origen) return;
+        conectado = false;
+        socket = null;
+        cerrar(origen);
+        avisarConexion(false, mensaje);
+    }
+
     @Override
     public void agregarObservador(Observador observador) {
         if (observador != null && !observadores.contains(observador)) {
@@ -182,9 +190,12 @@ public final class Hc05BluetoothService implements BluetoothService {
     }
 
     private void avisarConexion(boolean conectadoAhora, String detalle) {
-        for (Observador observador : observadores) {
-            observador.onConexionCambiada(conectadoAhora, detalle);
-        }
+        principal.post(() -> {
+            if (conectadoAhora != conectado) return;
+            for (Observador observador : observadores) {
+                observador.onConexionCambiada(conectadoAhora, detalle);
+            }
+        });
     }
 
     private static String mensajeDe(Throwable e) {
