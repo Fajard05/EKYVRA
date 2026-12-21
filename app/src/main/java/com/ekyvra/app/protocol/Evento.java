@@ -11,6 +11,20 @@ import java.util.Locale;
 
 /** Frontera del enlace: una línea incompleta nunca se convierte en un pulso de cero. */
 public final class Evento {
+
+    /**
+     * Duracion de la toma. Debe coincidir con DURACION_PRUEBA en EKYVRA.ino:
+     * de aqui salen los limites de validacion de "muestra", "resultado" y la onda.
+     */
+    public static final int SEGUNDOS = 30;
+    public static final long MILISEGUNDOS = 30000L;
+
+    /** Techo teorico de latidos en una toma: 30000 ms / 275 ms de anti-rebote del firmware. */
+    public static final int MAX_LATIDOS = 110;
+
+    /** BPM por latido en una toma completa: 60000 / 30000 = 2 (identidad que exige el firmware). */
+    public static final int BPM_POR_LATIDO = (int) (60000L / MILISEGUNDOS);
+
     public enum Tipo { READY, INICIO, PARAM, MUESTRA, ONDA, RESULTADO, ERROR, ONDA_MUESTREO }
 
     private final Tipo tipo;
@@ -47,7 +61,7 @@ public final class Evento {
             Evento e = new Evento(tipo, json, null);
             if (tipo == Tipo.RESULTADO || tipo == Tipo.MUESTRA) {
                 if (e.getBpm() < 0 || e.getLatidos() < 0) return null;
-                if (tipo == Tipo.MUESTRA && (e.getRestantes() < 0 || e.getRestantes() > 30)) return null;
+                if (tipo == Tipo.MUESTRA && (e.getRestantes() < 0 || e.getRestantes() > SEGUNDOS)) return null;
             }
             return e;
         } catch (JSONException | IllegalArgumentException ex) {

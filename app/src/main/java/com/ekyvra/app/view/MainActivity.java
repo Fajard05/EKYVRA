@@ -36,6 +36,7 @@ import com.ekyvra.app.model.EstadoMedicion;
 import com.ekyvra.app.model.HistorialFifo;
 import com.ekyvra.app.model.Medicion;
 import com.ekyvra.app.model.Sexo;
+import com.ekyvra.app.protocol.Evento;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,6 +56,12 @@ public class MainActivity extends AppCompatActivity
     private static final int CODIGO_PERMISOS = 1001;
     private static final int PESTANA_MEDICION = 0;
     private static final int PESTANA_CONFIGURAR = 1;
+
+    /**
+     * Margen del cronometro de espera: 30 s de toma (Evento.MILISEGUNDOS) mas
+     * 8 s de margen para la calibracion de 1,5 s y el enlace Bluetooth.
+     */
+    private static final long ESPERA_RESULTADO_MS = Evento.MILISEGUNDOS + 8000L;
 
     // --- controladores (capa Controller) ---
     private ControladorConexion conexion;
@@ -170,6 +177,7 @@ public class MainActivity extends AppCompatActivity
         txtBpm = findViewById(R.id.txtBpm);
         txtRestantes = findViewById(R.id.txtRestantes);
         progressTiempo = findViewById(R.id.progressTiempo);
+        progressTiempo.setMax(Evento.SEGUNDOS);   // el max del XML es solo el valor por defecto
         txtEstadoMedicion = findViewById(R.id.txtEstadoMedicion);
         txtResultado = findViewById(R.id.txtResultado);
         btnReiniciar = findViewById(R.id.btnReiniciar);
@@ -210,7 +218,7 @@ public class MainActivity extends AppCompatActivity
         btnReiniciar.setOnClickListener(v -> {
             ondaView.limpiar();
             medicion.reiniciarMedicion();
-            if (medicion.enProceso()) btnReiniciar.postDelayed(finEspera, 38000);
+            if (medicion.enProceso()) btnReiniciar.postDelayed(finEspera, ESPERA_RESULTADO_MS);
         });
 
         btnGuardar.setOnClickListener(v -> medicion.guardarPendiente());
@@ -297,7 +305,8 @@ public class MainActivity extends AppCompatActivity
                         getString(R.string.sexo_femenino)});
         spinnerSexo.setAdapter(sexoAdapter);
 
-        // "Sin declarar" + los 6 niveles del firmware (FC_FIT de EKYVRA.ino)
+        // "Sin declarar" + los 6 niveles de la tabla de referencia; la logica
+        // vive en el modelo (ClasificadorCondicionFisica), no en el firmware
         CondicionFisica[] niveles = CondicionFisica.values();
         String[] etiquetas = new String[niveles.length + 1];
         etiquetas[0] = getString(R.string.sin_declarar);

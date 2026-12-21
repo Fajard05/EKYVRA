@@ -13,6 +13,10 @@ import java.util.Locale;
  *   "R"                        toma la muestra (arranca la prueba de 30 s)
  *   "S"                        consulta estado
  *   "Q"                        consulta el perfil vigente en el Arduino
+ *
+ * "S" y "Q" son de depuracion manual (Monitor Serie / terminal): los
+ * controladores no los mandan, porque el rango se reenvia en cada conexion y
+ * su acuse "param" ya sirve de confirmacion.
  *   {"cmd":"perfil",...}       límites inclusivos calculados en Android
  *   {"cmd":"reset"}            vuelve a los valores PREDETERMINADOS de fabrica
  *   {"cmd":"onda","on":N}      activa/desactiva la transmision de la onda
@@ -28,12 +32,12 @@ public final class Comandos {
         return () -> "R";
     }
 
-    /** Consulta de estado puntual ("S"). */
+    /** Consulta de estado puntual ("S"). Solo depuracion manual: la app no la envia. */
     public static Comando consultarEstado() {
         return () -> "S";
     }
 
-    /** Solicita un acuse "param" sin cambiar los límites. */
+    /** Solicitud de acuse "param" sin cambiar los limites. Solo depuracion manual. */
     public static Comando consultarPerfil() {
         return () -> "Q";
     }

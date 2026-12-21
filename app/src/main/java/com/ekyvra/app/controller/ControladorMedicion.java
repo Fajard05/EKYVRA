@@ -94,7 +94,7 @@ public final class ControladorMedicion implements BluetoothService.Observador {
             case INICIO:
                 if (!enProceso()) return;
                 iniciada = true;
-                progreso(0, 0, 30, EstadoMedicion.EN_PROCESO);
+                progreso(0, 0, Evento.SEGUNDOS, EstadoMedicion.EN_PROCESO);
                 break;
             case MUESTRA:
                 if (!enProceso() || !iniciada) return;
@@ -108,7 +108,7 @@ public final class ControladorMedicion implements BluetoothService.Observador {
                 break;
             case ONDA_MUESTREO:
                 if (!enProceso() || !iniciada || !ondaDisponible
-                        || e.getTiempo() <= ultimoTiempo || e.getTiempo() > 30000) return;
+                        || e.getTiempo() <= ultimoTiempo || e.getTiempo() > Evento.MILISEGUNDOS) return;
                 ultimoTiempo = e.getTiempo();
                 for (Observador o : observadores) o.onOnda(e.getMuestras());
                 break;
@@ -124,9 +124,11 @@ public final class ControladorMedicion implements BluetoothService.Observador {
     private void finalizar(Evento e) {
         Configuracion perfil = perfilEnCurso;
         EstadoMedicion estado = perfil.getRango().clasificar(e.getBpm());
-        // Ventana de 30 s y tiempo mínimo entre latidos de 275 ms.
+        // Coherencia con la toma de Evento.SEGUNDOS: conteo dentro del techo
+        // teorico de latidos y BPM = latidos x BPM_POR_LATIDO (identidad del firmware).
         if (!e.coincideCon(perfil) || estado != e.getEstado()
-                || e.getLatidos() > 110 || e.getBpm() != e.getLatidos() * 2) {
+                || e.getLatidos() > Evento.MAX_LATIDOS
+                || e.getBpm() != e.getLatidos() * Evento.BPM_POR_LATIDO) {
             cancelarEspera();
             avisar("Resultado incoherente. Repite la medición.");
             configuracion.sincronizar();
