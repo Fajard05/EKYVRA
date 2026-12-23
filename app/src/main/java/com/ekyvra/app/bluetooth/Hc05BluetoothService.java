@@ -6,6 +6,8 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,8 +71,7 @@ public final class Hc05BluetoothService implements BluetoothService {
             }
             adaptador.cancelDiscovery();          // la descubrimiento enlentece el enlace
             BluetoothDevice dispositivo = adaptador.getRemoteDevice(direccion);
-            nuevoSocket = dispositivo.createRfcommSocketToServiceRecord(UUID_SPP);
-            nuevoSocket.connect();                // bloquea aqui, nunca en el hilo UI
+            nuevoSocket = abrirSocket(dispositivo); // bloquea aqui, nunca en el hilo UI
 
             socket = nuevoSocket;
             conectado = true;
@@ -82,6 +83,61 @@ public final class Hc05BluetoothService implements BluetoothService {
         } catch (IOException e) {
             cerrar(nuevoSocket);
             avisarConexion(false, "No se pudo conectar: " + mensajeDe(e));
+        }
+    }
+
+    /**
+     * Intenta abrir el socket SPP en orden: seguro por UUID, inseguro por UUID y
+     * canal RFCOMM 1 directo (respaldo habitual para modulos HC-05).
+     */
+    private BluetoothSocket abrirSocket(BluetoothDevice dispositivo) throws IOException {
+        IOException ultimoError;
+        BluetoothSocket candidato = null;
+        try {
+            candidato = dispositivo.createRfcommSocketToServiceRecord(UUID_SPP);
+            candidato.connect();
+            return candidato;
+        } catch (IOException e) {
+            cerrar(candidato);
+            ultimoError = e;
+        }
+
+        candidato = null;
+        try {
+            candidato = dispositivo.createInsecureRfcommSocketToServiceRecord(UUID_SPP);
+            candidato.connect();
+            return candidato;
+        } catch (IOException e) {
+            cerrar(candidato);
+            ultimoError = e;
+        }
+
+        candidato = null;
+        try {
+            Method crear = dispositivo.getClass().getMethod("createRfcommSocket", int.class);
+            Object creado = crear.invoke(dispositivo, 1);
+            if (!(creado instanceof BluetoothSocket)) {
+                throw ultimoError;
+            }
+            candidato = (BluetoothSocket) creado;
+            candidato.connect();
+            return candidato;
+        } catch (IOException e) {
+            cerrar(candidato);
+            throw e;
+        } catch (InvocationTargetException e) {
+            cerrar(candidato);
+            Throwable causa = e.getCause();
+            if (causa instanceof SecurityException) {
+                throw (SecurityException) causa;
+            }
+            if (causa instanceof IOException) {
+                throw (IOException) causa;
+            }
+            throw ultimoError;
+        } catch (ReflectiveOperationException e) {
+            cerrar(candidato);
+            throw ultimoError;
         }
     }
 
