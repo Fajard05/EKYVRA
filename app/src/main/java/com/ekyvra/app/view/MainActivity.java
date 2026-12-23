@@ -114,7 +114,7 @@ public class MainActivity extends AppCompatActivity
         enlazarWidgets();
 
         // Ensamblado: un unico servicio Bluetooth compartido por los 3 controladores
-        Hc05BluetoothService servicio = new Hc05BluetoothService();
+        Hc05BluetoothService servicio = new Hc05BluetoothService(this);
         conexion = new ControladorConexion(servicio);
         configuracion = new ControladorConfiguracion(servicio);
         medicion = new ControladorMedicion(servicio, configuracion);
