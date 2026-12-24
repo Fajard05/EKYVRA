@@ -27,6 +27,15 @@
         <item>Meses</item>
     </string-array>
     <string name="sincronizar">Reintentar sincronización</string>
+    <string name="sin_confirmar">Sin confirmar</string>
+    <string name="probando_ble">Bluetooth conectado · Comprobando Arduino…</string>
+    <string name="sin_respuesta">Arduino no devolvió un rango válido</string>
+    <string name="rango_agotado">Arduino no confirmó el rango en 5 s</string>
+    <string name="onda_agotada">Rango confirmado · Sin respuesta de onda en 5 s</string>
+    <string name="esperando_rango">Esperando confirmación del rango</string>
+    <string name="esperando_onda">Rango confirmado · Esperando confirmación de la onda</string>
+    <string name="sin_onda">Rango confirmado · Onda no disponible</string>
+    <string name="rango_y_onda">Rango confirmado · Onda activada</string>
     <string name="rango">%1$d–%2$d BPM · %3$s</string>
     <string name="solo_adultos">Categoría solo para adultos</string>
     <string name="hint_peso">Peso (kg)</string>

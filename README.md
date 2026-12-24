@@ -19,12 +19,14 @@ ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la pla
 4. En **Configurar**, introduce edad, peso en kg, altura en cm y sexo. La condición
    declarada es opcional. Para menores de dos años usa meses cumplidos. Pulsa **Aplicar**.
    Sin perfil, **Reset** usa la referencia adulta predeterminada de 60–100 BPM.
-5. Comprueba que aparece **Confirmado** junto al rango. Si no llega el acuse, verifica
+5. Comprueba que aparece **Rango confirmado · Onda activada**. Si falta la confirmación
+   o aparece **Onda no disponible**, la app bloquea el inicio de la toma. Verifica
    la versión del firmware, el enlace y la velocidad; usa **Reintentar sincronización**
    cuando la placa esté libre. El botón **Tomar muestra** espera la confirmación.
 6. Apoya el dedo en el sensor antes de pulsar **Tomar muestra**. Mantenlo quieto
    durante la calibración (1,5 s) y los 30 s siguientes. Comprueba que aparecen
    la onda y los BPM en ambas pantallas. El móvil recibe menos puntos que la OLED.
+   Al girar el teléfono, comprueba que el contador continúa y el enlace permanece activo.
 7. Compara BPM y estado final en ambas pantallas. El LED indica bajo (amarillo),
    normal (verde) o alto (rojo). Si no se contó ningún latido, se indica **Sin señal**,
    se encienden los tres LED durante 2 s y no se guarda un pulso de cero.
@@ -39,7 +41,7 @@ ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la pla
 | Android · `model/` | `Configuracion`, `RangoFrecuenciaCardiaca`, `ClasificadorCondicionFisica`, IMC, estados e historial. |
 | Android · `controller/` | Conexión, sincronización, perfil de cada medición y comprobación del resultado. |
 | Android · `view/` | Pestañas, gráfica `OndaView`, resultado e historial. |
-| Android · `protocol/` y `bluetooth/` | Comandos, eventos y Bluetooth clásico SPP. |
+| Android · `protocol/` y `bluetooth/` | Comandos, eventos, Bluetooth clásico SPP y UART sobre BLE. |
 | Arduino · `EKYVRA.ino` | Lectura A0, media móvil de dos lecturas, detección de flancos, conteo, OLED, LED y telemetría. |
 
 Las tablas proceden de *Frecuencia cardíaca: valores y factores*, secciones 1, 2, 3 y 7.
@@ -53,6 +55,21 @@ comparación orientativa para adultos con perfil y valores cubiertos por la tabl
 Se muestra aparte de la declarada. Ninguna modifica los límites de BPM. En los
 solapamientos de la guía se mantiene la convención del proyecto: 65 años pertenece a
 56–65, el último grupo empieza a los 66 y 84 BPM en mujeres de ese grupo entra en «Baja».
+
+## Diagnóstico BLE 04 en Android
+
+Con el firmware habitual, desconecta las demás aplicaciones del módulo y abre
+**EKYVRA BLE 04**. Pulsa **Conectar** una vez y entra en **Diagnóstico**.
+La prueba se inicia sola. Al terminar, **Copiar registro** incluye el resumen
+de las modalidades probadas, los UUID activos y los últimos 120 eventos.
+
+En BLE se espera a la suscripción y se consulta `Q`. Para FFE0 con recepción
+en FFE1 se prueban las escrituras anunciadas en FFE1 y, si existe y permite
+escritura, FFE2. Se prueban en orden con y sin respuesta GATT, hasta recibir
+un `param` válido o agotar las opciones (5 s por consulta). Una escritura local
+correcta solo confirma el paso por Bluetooth. Tras `Q`, el móvil aplica el
+perfil, exige el acuse correspondiente y espera `onda` con estado `on` antes
+de habilitar la medición. Las consultas manuales `Q` y `S` son independientes.
 
 ## Protocolo de enlace
 
@@ -94,9 +111,11 @@ Abre en Android Studio la raíz que contiene `settings.gradle`. Usa JDK 17+, SDK
 
 ```powershell
 .\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat testDiagnosticoUnitTest assembleDiagnostico
 ```
 
 - APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
+- APK con pestaña Diagnóstico: `app/build/outputs/apk/diagnostico/app-diagnostico.apk`.
 - Informe: `app/build/reports/tests/testDebugUnitTest/index.html`.
 - `app/src/test/` contiene las pruebas JUnit y el enlace en memoria. Las dependencias
   `testImplementation` solo se usan en el PC. El APK utiliza `Hc05BluetoothService`.

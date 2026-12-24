@@ -16,6 +16,12 @@ android {
     }
 
     buildTypes {
+        diagnostico {
+            initWith debug
+            applicationIdSuffix ".diagnostico04"
+            versionNameSuffix "-04"
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -25,6 +31,12 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("diagnostico")) { variant ->
+        variant.enableUnitTest = true
     }
 }
 

@@ -25,8 +25,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Ekyvra">
 
+        <!-- La misma pantalla se reajusta al girar sin cerrar el enlace en onDestroy. -->
         <activity
             android:name=".view.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

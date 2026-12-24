@@ -2,6 +2,7 @@ package com.ekyvra.app.bluetooth;
 
 import com.ekyvra.app.protocol.Comando;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -20,9 +21,17 @@ public interface BluetoothService {
 
         /** Una linea completa terminada en \n (JSON o comando suelto). */
         void onLineaRecibida(String linea);
+
+        /** GATT rechazó la consulta Q; el enlace sigue abierto para otra modalidad. */
+        default void onConsultaRechazada(String detalle) { }
     }
 
     boolean conectado();
+
+    /** Alternativas anunciadas por el puerto BLE actual. SPP no necesita selección. */
+    default List<String> rutasBle() { return Collections.emptyList(); }
+
+    default boolean seleccionarRutaBle(int indice) { return false; }
 
     /** Abre el socket en un hilo propio; el resultado llega por observador. */
     void conectar(String direccion);

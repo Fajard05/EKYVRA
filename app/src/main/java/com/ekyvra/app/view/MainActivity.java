@@ -72,6 +72,12 @@ public class MainActivity extends AppCompatActivity
     private TabLayout pestanas;
     private View pestanaMedicion;
     private View pestanaConfiguracion;
+    private View pestanaExtra;
+
+    public interface Extension {
+        View crearPanel(MainActivity actividad, Hc05BluetoothService servicio,
+                        ControladorConfiguracion configuracion, ControladorMedicion medicion);
+    }
 
     // --- widgets ---
     private TextView txtEstadoConexion;
@@ -116,7 +122,10 @@ public class MainActivity extends AppCompatActivity
         // Ensamblado: un unico servicio Bluetooth compartido por los 3 controladores
         Hc05BluetoothService servicio = new Hc05BluetoothService(this);
         conexion = new ControladorConexion(servicio);
-        configuracion = new ControladorConfiguracion(servicio);
+        configuracion = new ControladorConfiguracion(servicio, (tarea, ms) -> {
+            btnConectar.postDelayed(tarea, ms);
+            return () -> btnConectar.removeCallbacks(tarea);
+        });
         medicion = new ControladorMedicion(servicio, configuracion);
 
         conexion.agregarObservador(this);
@@ -125,6 +134,12 @@ public class MainActivity extends AppCompatActivity
         medicion.getHistorial().agregarObservador(this);
 
         prepararPestanas();
+        if (getApplication() instanceof Extension extension) {
+            pestanaExtra = extension.crearPanel(this, servicio, configuracion, medicion);
+            pestanaExtra.setVisibility(View.GONE);
+            ((android.view.ViewGroup) pestanaMedicion.getParent()).addView(pestanaExtra);
+            pestanas.addTab(pestanas.newTab().setText(pestanaExtra.getContentDescription()));
+        }
         prepararSpinner();
         prepararSpinnersConfiguracion();
         prepararBotones();
@@ -290,8 +305,9 @@ public class MainActivity extends AppCompatActivity
 
     private void mostrarPestana(int posicion) {
         boolean configurar = posicion == PESTANA_CONFIGURAR;
-        pestanaMedicion.setVisibility(configurar ? View.GONE : View.VISIBLE);
+        pestanaMedicion.setVisibility(posicion == PESTANA_MEDICION ? View.VISIBLE : View.GONE);
         pestanaConfiguracion.setVisibility(configurar ? View.VISIBLE : View.GONE);
+        if (pestanaExtra != null) pestanaExtra.setVisibility(posicion == 2 ? View.VISIBLE : View.GONE);
     }
 
     // ---------------------------------------------------------------
@@ -449,7 +465,7 @@ public class MainActivity extends AppCompatActivity
         enHiloUi(() -> {
             txtEstadoConexion.setText(texto);
             txtEstadoConexion.setTextColor(ContextCompat.getColor(this,
-                    conectado ? R.color.estado_normal : R.color.ekyvra_texto_suave));
+                    conectado ? R.color.estado_bradicardia : R.color.ekyvra_texto_suave));
             btnConectar.setEnabled(true);
             btnConectar.setText(conectado ? R.string.desconectar : R.string.conectar);
             actualizarControles();
@@ -533,11 +549,33 @@ public class MainActivity extends AppCompatActivity
         enHiloUi(() -> pintarConfiguracion(nueva));
     }
 
+    public static int textoEstado(ControladorConfiguracion.Estado estado) {
+        switch (estado) {
+            case PROBANDO: return R.string.probando_ble;
+            case SIN_RESPUESTA: return R.string.sin_respuesta;
+            case ESPERANDO_PARAM: return R.string.esperando_rango;
+            case ESPERANDO_ONDA: return R.string.esperando_onda;
+            case RANGO_AGOTADO: return R.string.rango_agotado;
+            case ONDA_AGOTADA: return R.string.onda_agotada;
+            case SIN_ONDA: return R.string.sin_onda;
+            case LISTO: return R.string.rango_y_onda;
+            default: return R.string.sin_confirmar;
+        }
+    }
+
     private void pintarConfiguracion(Configuracion actual) {
         String rango = getString(R.string.rango, actual.getUmbralBajo(), actual.getUmbralAlto(),
-                configuracion.confirmada() ? "Confirmado" : "Sin confirmar");
+                getString(textoEstado(configuracion.getEstado())));
+        if (conexion.conectado()) {
+            boolean lista = configuracion.getEstado() == ControladorConfiguracion.Estado.LISTO;
+            txtEstadoConexion.setTextColor(ContextCompat.getColor(this,
+                    lista ? R.color.estado_normal : R.color.estado_bradicardia));
+            if (!lista && !medicion.enProceso()) ondaView.setDisponible(false);
+        }
         txtConfigActual.setText(actual.getEtiqueta() + "\n" + rango);
-        ((TextView) findViewById(R.id.txtRango)).setText(rango);
+        TextView indicador = findViewById(R.id.txtRango);
+        indicador.setText(rango);
+        indicador.setTextColor(ContextCompat.getColor(this, R.color.ekyvra_texto));
         actualizarControles();
         int color = ContextCompat.getColor(this, actual.esPredeterminado()
                 ? R.color.estado_senal : R.color.ekyvra_acento);
@@ -547,7 +585,7 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void actualizarControles() {
-        boolean libre = !medicion.enProceso();
+        boolean libre = !medicion.enProceso() && !configuracion.ocupada();
         btnReiniciar.setEnabled(libre && configuracion.confirmada());
         findViewById(R.id.btnAplicar).setEnabled(libre);
         findViewById(R.id.btnReset).setEnabled(libre);

@@ -25,7 +25,7 @@ public final class Evento {
     /** BPM por latido en una toma completa: 60000 / 30000 = 2 (identidad que exige el firmware). */
     public static final int BPM_POR_LATIDO = (int) (60000L / MILISEGUNDOS);
 
-    public enum Tipo { READY, INICIO, PARAM, MUESTRA, ONDA, RESULTADO, ERROR, ONDA_MUESTREO }
+    public enum Tipo { READY, INICIO, PARAM, ESTADO, MUESTRA, ONDA, RESULTADO, ERROR, ONDA_MUESTREO }
 
     private final Tipo tipo;
     private final JSONObject json;
@@ -59,7 +59,12 @@ public final class Evento {
             Tipo tipo = Tipo.valueOf(json.getString("evento").toUpperCase(Locale.ROOT));
             if (tipo == Tipo.ONDA_MUESTREO) return null;
             Evento e = new Evento(tipo, json, null);
-            if (tipo == Tipo.RESULTADO || tipo == Tipo.MUESTRA) {
+            if (tipo == Tipo.PARAM) {
+                int bajo = entero(json.opt("bpmMin")), alto = entero(json.opt("bpmMax"));
+                int menor = entero(json.opt("menor"));
+                if (bajo <= 0 || alto <= bajo || alto > 60000 / 275 || (menor != 0 && menor != 1)) return null;
+            }
+            if (tipo == Tipo.RESULTADO || tipo == Tipo.MUESTRA || tipo == Tipo.ESTADO) {
                 if (e.getBpm() < 0 || e.getLatidos() < 0) return null;
                 if (tipo == Tipo.MUESTRA && (e.getRestantes() < 0 || e.getRestantes() > SEGUNDOS)) return null;
             }

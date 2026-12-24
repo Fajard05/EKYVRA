@@ -14,9 +14,7 @@ import java.util.Locale;
  *   "S"                        consulta estado
  *   "Q"                        consulta el perfil vigente en el Arduino
  *
- * "S" y "Q" son de depuracion manual (Monitor Serie / terminal): los
- * controladores no los mandan, porque el rango se reenvia en cada conexion y
- * su acuse "param" ya sirve de confirmacion.
+ * La prueba BLE usa Q antes de enviar el perfil. S consulta el estado manualmente.
  *   {"cmd":"perfil",...}       límites inclusivos calculados en Android
  *   {"cmd":"reset"}            vuelve a los valores PREDETERMINADOS de fabrica
  *   {"cmd":"onda","on":N}      activa/desactiva la transmision de la onda
@@ -32,12 +30,12 @@ public final class Comandos {
         return () -> "R";
     }
 
-    /** Consulta de estado puntual ("S"). Solo depuracion manual: la app no la envia. */
+    /** Consulta de estado puntual ("S") desde Diagnóstico. */
     public static Comando consultarEstado() {
         return () -> "S";
     }
 
-    /** Solicitud de acuse "param" sin cambiar los limites. Solo depuracion manual. */
+    /** Solicitud de acuse "param" sin cambiar los limites. */
     public static Comando consultarPerfil() {
         return () -> "Q";
     }

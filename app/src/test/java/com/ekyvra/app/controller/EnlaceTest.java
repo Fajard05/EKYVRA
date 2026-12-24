@@ -18,9 +18,31 @@ import static org.junit.Assert.*;
 
 /** Enlace en memoria exclusivo de JUnit. No abre sockets ni puertos serie. */
 public class EnlaceTest implements ControladorMedicion.Observador {
-    private static class EnlaceLocal implements BluetoothService {
+    private static class EnlaceLocal implements BluetoothService, ControladorConfiguracion.Temporizador {
         final List<Observador> oyentes = new ArrayList<>();
         final List<String> enviados = new ArrayList<>();
+        final List<Integer> seleccion = new ArrayList<>();
+        List<String> rutas = Collections.emptyList();
+        Runnable proxima;
+        long demora;
+        public List<String> rutasBle() { return rutas; }
+        public boolean seleccionarRutaBle(int i) {
+            seleccion.add(i);
+            return i >= 0 && i < rutas.size();
+        }
+        public Runnable programar(Runnable tarea, long ms) {
+            assertNull("No pueden quedar dos esperas activas", proxima);
+            proxima = tarea;
+            demora = ms;
+            return () -> { if (proxima == tarea) proxima = null; };
+        }
+        void avanzar(long ms) {
+            assertNotNull(proxima);
+            assertEquals(ms, demora);
+            Runnable tarea = proxima;
+            proxima = null;
+            tarea.run();
+        }
         boolean conectado;
         public void agregarObservador(Observador o) { oyentes.add(o); }
         public void eliminarObservador(Observador o) { oyentes.remove(o); }
@@ -45,7 +67,7 @@ public class EnlaceTest implements ControladorMedicion.Observador {
     private static final String INICIO = "{\"evento\":\"inicio\",\"estado\":\"calibrando\"}";
     private static final String RESULTADO = "{\"evento\":\"resultado\",\"bpm\":76,\"latidos\":38,\"estado\":\"Normal\",";
     private final EnlaceLocal bt = new EnlaceLocal();
-    private final ControladorConfiguracion config = new ControladorConfiguracion(bt);
+    private final ControladorConfiguracion config = new ControladorConfiguracion(bt, bt);
     private final ControladorMedicion medicion = new ControladorMedicion(bt, config);
     private final Configuracion infantil = Configuracion.predeterminada().conPerfil(10, 32, 140, Sexo.HOMBRE, null);
     private final List<int[]> ondas = new ArrayList<>();
@@ -73,6 +95,110 @@ public class EnlaceTest implements ControladorMedicion.Observador {
         bt.recibir(INICIO);
     }
 
+    @Test public void blePruebaSoloHastaElPrimerParamValidoYExigeOtroAcuse() {
+        bt.rutas = List.of("FFE1 con respuesta", "FFE1 sin respuesta", "FFE2");
+        config.aplicarPerfil(infantil);
+        bt.conectar("");
+        assertTrue(config.ocupada());
+        assertTrue(bt.enviados.isEmpty());
+        bt.avanzar(600);
+        bt.recibir("{\"evento\":\"param\"}");
+        bt.recibir("{\"evento\":\"estado\",\"bpm\":0,\"latidos\":0}");
+        bt.recibir(ON);
+        bt.avanzar(5000);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO); // Fuera de la ventana de consulta.
+        bt.avanzar(300);
+        assertEquals(List.of(0, 1), bt.seleccion);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.recibir("{\"evento\":\"param\"," + MENOR);
+        bt.recibir(ON);
+        assertEquals(List.of("Q", "Q"), bt.enviados);
+        assertFalse(config.confirmada());
+        bt.avanzar(200);
+        assertEquals("{\"cmd\":\"perfil\"," + MENOR, bt.ultimo());
+        bt.recibir(ON);
+        assertFalse(config.confirmada());
+        bt.recibir("{\"evento\":\"param\"," + MENOR);
+        assertEquals("{\"cmd\":\"onda\",\"on\":1}", bt.ultimo());
+        bt.recibir(ON);
+        assertTrue(config.confirmada());
+        assertNull(bt.proxima);
+        config.restablecerPredeterminado();
+        assertEquals("{\"cmd\":\"reset\"}", bt.ultimo());
+        assertEquals(List.of(0, 1), bt.seleccion);
+    }
+
+    @Test public void bleSinRespuestaTerminaSinEnviarPerfilNiPermitirMedir() {
+        bt.rutas = List.of("FFE1", "FFE2");
+        bt.conectar("");
+        bt.avanzar(600);
+        for (int i = 0; i < 10; i++) {
+            config.sincronizar();
+            config.probarRutas();
+            config.consultar(false);
+            config.aplicarPerfil(infantil);
+        }
+        bt.avanzar(5000);
+        bt.avanzar(300);
+        bt.avanzar(5000);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.recibir(ON);
+        medicion.reiniciarMedicion();
+        assertEquals(List.of("Q", "Q"), bt.enviados);
+        assertEquals(ControladorConfiguracion.Estado.SIN_RESPUESTA, config.getEstado());
+        assertNull(bt.proxima);
+        assertFalse(config.ocupada());
+        config.sincronizar();
+        bt.avanzar(600);
+        assertEquals(List.of(0, 1, 0), bt.seleccion);
+    }
+
+    @Test public void rechazoGATTNoImpideProbarOtraModalidad() {
+        bt.rutas = List.of("FFE1", "FFE2");
+        bt.conectar("");
+        bt.avanzar(600);
+        config.onConsultaRechazada("rechazada");
+        bt.avanzar(300);
+        assertEquals(List.of("Q", "Q"), bt.enviados);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.avanzar(200);
+        assertEquals("{\"cmd\":\"reset\"}", bt.ultimo());
+        bt.avanzar(5000);
+        assertEquals(ControladorConfiguracion.Estado.RANGO_AGOTADO, config.getEstado());
+        assertFalse(config.confirmada());
+    }
+
+    @Test public void alDesconectarCancelaLaPruebaYLaConfiguracionDiferida() {
+        bt.rutas = List.of("FFE1");
+        bt.conectar("");
+        bt.desconectar();
+        assertNull(bt.proxima);
+        bt.conectar("");
+        bt.avanzar(600);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.desconectar();
+        assertNull(bt.proxima);
+        assertEquals(List.of("Q"), bt.enviados);
+    }
+
+    @Test public void consultaManualNoActivaOndaNiSustituyeConfirmacion() {
+        bt.conectar("");
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.avanzar(5000);
+        assertEquals(ControladorConfiguracion.Estado.ONDA_AGOTADA, config.getEstado());
+        bt.recibir(ON);
+        config.consultar(true);
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        assertEquals("Q", bt.ultimo());
+        assertFalse(config.confirmada());
+        config.consultar(false);
+        config.sincronizar();
+        assertEquals("S", bt.ultimo());
+        bt.recibir("{\"evento\":\"estado\",\"bpm\":0,\"latidos\":0}");
+        assertNull(bt.proxima);
+        assertFalse(config.ocupada());
+    }
+
     @Test public void noIniciaConAcuseViejoIncompletoODeOtroPerfil() {
         config.aplicarPerfil(infantil);
         assertTrue(bt.enviados.isEmpty());
@@ -97,6 +223,43 @@ public class EnlaceTest implements ControladorMedicion.Observador {
         assertFalse(medicion.enProceso());
         bt.recibir(ON);
         medicion.reiniciarMedicion();
+        medicion.reiniciarMedicion();
+        assertEquals(1, Collections.frequency(bt.enviados, "R"));
+    }
+
+    @Test public void ondaDesactivadaImpideMedirHastaResincronizar() {
+        bt.conectar("");
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        assertEquals(ControladorConfiguracion.Estado.ESPERANDO_ONDA, config.getEstado());
+        bt.recibir("{\"evento\":\"onda\",\"estado\":\"off\"}");
+        assertEquals(ControladorConfiguracion.Estado.SIN_ONDA, config.getEstado());
+        bt.recibir(ON); // Un mensaje tardío no completa un intento fallido.
+        medicion.reiniciarMedicion();
+        assertFalse(bt.enviados.contains("R"));
+        config.sincronizar();
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.recibir(ON);
+        assertTrue(config.confirmada());
+        medicion.reiniciarMedicion();
+        assertEquals("R", bt.ultimo());
+    }
+
+    @Test public void acuseSinEstadoNoActivaLaOnda() {
+        bt.conectar("");
+        bt.recibir("{\"evento\":\"param\"," + ADULTO);
+        bt.recibir("{\"evento\":\"onda\"}");
+        assertFalse(config.confirmada());
+        medicion.reiniciarMedicion();
+        assertFalse(medicion.enProceso());
+    }
+
+    @Test public void desactivarOndaDuranteLaTomaConservaElResultadoYBloqueaLaSiguiente() {
+        iniciar(ADULTO);
+        bt.recibir("{\"evento\":\"onda\",\"estado\":\"off\"}");
+        assertFalse(config.confirmada());
+        assertTrue(medicion.enProceso());
+        bt.recibir(RESULTADO + ADULTO);
+        assertEquals(76, medicion.getPendiente().getBpm());
         medicion.reiniciarMedicion();
         assertEquals(1, Collections.frequency(bt.enviados, "R"));
     }
