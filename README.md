@@ -5,16 +5,20 @@ La onda representa la señal óptica filtrada del sensor. No es un electrocardio
 
 ## Primera prueba con el equipo real
 
-Actualiza **el firmware y el APK juntos**. El protocolo anterior enviaba datos personales;
-ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
+**Si ya mides con BLE 04**, instala BLE 05 como actualización y conserva el firmware
+que ya funciona con tu módulo. Este cambio solo afecta a Android.
+
+Para un montaje nuevo, usa un firmware compatible con el protocolo de la app:
+el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
 
 1. Abre `EKYVRA/EKYVRA.ino` en el IDE de Arduino. Si partes del repositorio, copia
    `EKYVRA.ino` a una carpeta llamada `EKYVRA` si el IDE lo solicita. Selecciona
    Arduino Uno e instala **Adafruit SSD1306**, **Adafruit GFX** y **Adafruit BusIO**.
 2. Comprueba el montaje: sensor en A0, OLED I²C 128×64 en `0x3C`, LED verde en
    D8, amarillo en D9 y rojo en D10. HC-05 TX → D2; D3 → divisor de tensión
-   → HC-05 RX. Masa común y UART a **9600 baudios**. Carga el sketch.
-3. Instala `EKYVRA.apk` en el teléfono. Empareja el HC-05 en los ajustes de
+   → HC-05 RX. Masa común. El sketch del repositorio usa **9600 baudios**;
+   comprueba que `BT_BAUD` coincida con la UART del módulo antes de cargarlo.
+3. Instala la APK en el teléfono. Empareja el HC-05 en los ajustes de
    Bluetooth y concede los permisos al abrir la app. Elige el módulo y pulsa **Conectar**.
 4. En **Configurar**, introduce edad, peso en kg, altura en cm y sexo. La condición
    declarada es opcional. Para menores de dos años usa meses cumplidos. Pulsa **Aplicar**.
@@ -31,8 +35,11 @@ ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la pla
    normal (verde) o alto (rojo). Si no se contó ningún latido, se indica **Sin señal**,
    se encienden los tres LED durante 2 s y no se guarda un pulso de cero.
 8. Pulsa **Guardar medición** antes de comenzar otra. Cambia el perfil y comprueba
-   que la entrada anterior conserva su referencia. El historial guarda las últimas
-   15 mediciones en memoria durante la sesión.
+   que la entrada anterior conserva su referencia. El historial conserva las últimas
+   15 mediciones guardadas en este dispositivo, incluso después de cerrar y volver
+   a abrir la app. La más reciente aparece arriba. Al guardar la número 16 se elimina
+   la primera, con independencia del perfil. **Reset** solo restablece el perfil.
+   Los resultados pendientes de guardar se pierden al cerrar la aplicación.
 
 ## Reglas y responsabilidades
 
@@ -41,6 +48,7 @@ ahora el teléfono selecciona el intervalo de BPM y comprueba el acuse de la pla
 | Android · `model/` | `Configuracion`, `RangoFrecuenciaCardiaca`, `ClasificadorCondicionFisica`, IMC, estados e historial. |
 | Android · `controller/` | Conexión, sincronización, perfil de cada medición y comprobación del resultado. |
 | Android · `view/` | Pestañas, gráfica `OndaView`, resultado e historial. |
+| Android · `data/HistorialLocal` | Guarda fecha, BPM, latidos, estado y límites originales. El historial queda fuera de las copias de seguridad y de la transferencia entre dispositivos. |
 | Android · `protocol/` y `bluetooth/` | Comandos, eventos, Bluetooth clásico SPP y UART sobre BLE. |
 | Arduino · `EKYVRA.ino` | Lectura A0, media móvil de dos lecturas, detección de flancos, conteo, OLED, LED y telemetría. |
 
@@ -56,11 +64,16 @@ Se muestra aparte de la declarada. Ninguna modifica los límites de BPM. En los
 solapamientos de la guía se mantiene la convención del proyecto: 65 años pertenece a
 56–65, el último grupo empieza a los 66 y 84 BPM en mujeres de ese grupo entra en «Baja».
 
-## Diagnóstico BLE 04 en Android
+Consulta [Cómo interpreta EKYVRA los BPM y la condición física](docs/Tablas-y-condicion-fisica.md)
+para ver las tablas completas y ejemplos de perfiles con el mismo pulso.
 
-Con el firmware habitual, desconecta las demás aplicaciones del módulo y abre
-**EKYVRA BLE 04**. Pulsa **Conectar** una vez y entra en **Diagnóstico**.
-La prueba se inicia sola. Al terminar, **Copiar registro** incluye el resumen
+## Diagnóstico oculto en EKYVRA BLE 05
+
+En la variante `diagnostico`, pulsa **Conectar** una vez. La prueba se inicia
+sola y registra los eventos aunque el panel esté oculto. Mantén pulsado el
+título **EKYVRA** para abrir **Diagnóstico**. Vuelve a mantener pulsado el
+título, usa **Atrás** o selecciona otra pestaña para ocultarlo de nuevo.
+Al terminar, **Copiar registro** incluye el resumen
 de las modalidades probadas, los UUID activos y los últimos 120 eventos.
 
 En BLE se espera a la suscripción y se consulta `Q`. Para FFE0 con recepción
@@ -115,7 +128,9 @@ Abre en Android Studio la raíz que contiene `settings.gradle`. Usa JDK 17+, SDK
 ```
 
 - APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
-- APK con pestaña Diagnóstico: `app/build/outputs/apk/diagnostico/app-diagnostico.apk`.
+- APK con Diagnóstico oculto: `app/build/outputs/apk/diagnostico/app-diagnostico.apk`.
+  Actualiza la instalación BLE 04. La versión 04 solo conservaba las mediciones
+  en memoria, así que el historial persistente comienza al guardar en la 05.
 - Informe: `app/build/reports/tests/testDebugUnitTest/index.html`.
 - `app/src/test/` contiene las pruebas JUnit y el enlace en memoria. Las dependencias
   `testImplementation` solo se usan en el PC. El APK utiliza `Hc05BluetoothService`.

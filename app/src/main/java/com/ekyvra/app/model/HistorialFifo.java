@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * Historico de mediciones con politica FIFO acotada: como maximo
- * {@link #CAPACIDAD_MAXIMA} (15) muestras en memoria; al llegar la 16 se
+ * {@link #CAPACIDAD_MAXIMA} (15) mediciones guardadas; al llegar la 16 se
  * descarta la mas antigua.
  *
  * Es una cola de capacidad limitada (bounded buffer) y, ademas, publica sus
@@ -16,7 +16,7 @@ import java.util.List;
  */
 public final class HistorialFifo {
 
-    /** Maximo de muestras mantenidas en memoria (requisito del enunciado). */
+    /** Límite común para la cola y su copia local. */
     public static final int CAPACIDAD_MAXIMA = 15;
 
     /** Observa cualquier cambio del historico. */

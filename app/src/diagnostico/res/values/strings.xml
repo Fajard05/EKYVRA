@@ -1,5 +1,4 @@
 <resources>
-    <string name="app_name">EKYVRA BLE 04</string>
-    <string name="subtitulo">Diagnóstico 04 · Prueba automática de Bluetooth</string>
-    <string name="sin_respuesta">Sin respuesta válida a Q · Revisa Diagnóstico</string>
+    <string name="app_name">EKYVRA BLE 05</string>
+    <string name="encabezado_registro">EKYVRA Diagnóstico 05 · Android %1$s</string>
 </resources>

@@ -25,7 +25,7 @@ public final class ControladorMedicion implements BluetoothService.Observador {
 
     private final BluetoothService servicio;
     private final ControladorConfiguracion configuracion;
-    private final HistorialFifo historial = new HistorialFifo();
+    private final HistorialFifo historial;
     private final List<Observador> observadores = new ArrayList<>();
     private Configuracion perfilEnCurso;
     private boolean iniciada;
@@ -33,9 +33,11 @@ public final class ControladorMedicion implements BluetoothService.Observador {
     private int ultimoTiempo;
     private Medicion pendiente;
 
-    public ControladorMedicion(BluetoothService servicio, ControladorConfiguracion configuracion) {
+    public ControladorMedicion(BluetoothService servicio, ControladorConfiguracion configuracion,
+                               HistorialFifo historial) {
         this.servicio = servicio;
         this.configuracion = configuracion;
+        this.historial = historial;
         servicio.agregarObservador(this);
     }
 

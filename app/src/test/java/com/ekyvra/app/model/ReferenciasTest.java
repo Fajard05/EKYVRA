@@ -55,6 +55,20 @@ public class ReferenciasTest {
         assertNull(ClasificadorCondicionFisica.estimar(base, 70));
     }
 
+    @Test public void atletaDeclaradoYEstadoDelPulsoSonResultadosIndependientes() {
+        Configuracion hombre = base.conPerfil(20, 70, 175, Sexo.HOMBRE, CondicionFisica.EXCELENTE);
+        Configuracion mujer = base.conPerfil(20, 70, 175, Sexo.MUJER, null);
+        assertEquals(60, hombre.getUmbralBajo());
+        assertEquals(100, hombre.getUmbralAlto());
+        assertEquals(NORMAL, hombre.getRango().clasificar(72));
+        assertEquals(NORMAL, mujer.getRango().clasificar(72));
+        assertEquals(CondicionFisica.PROMEDIO, ClasificadorCondicionFisica.estimar(hombre, 72));
+        assertEquals(CondicionFisica.BUENA, ClasificadorCondicionFisica.estimar(mujer, 72));
+        assertEquals(BRADICARDIA, hombre.getRango().clasificar(58));
+        assertEquals(CondicionFisica.EXCELENTE, ClasificadorCondicionFisica.estimar(hombre, 58));
+        assertNull(ClasificadorCondicionFisica.estimar(hombre, 50));
+    }
+
     @Test public void cambiosDeGrupoParaAmbosSexos() {
         int[] edades = {18,25,26,35,36,45,46,55,56,65,66,120};
         int[] hombres = {82,82,82,82,83,83,84,84,82,82,80,80};

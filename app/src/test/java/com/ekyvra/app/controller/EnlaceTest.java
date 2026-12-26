@@ -5,6 +5,7 @@ import com.ekyvra.app.bluetooth.Dispositivo;
 import com.ekyvra.app.model.CondicionFisica;
 import com.ekyvra.app.model.Configuracion;
 import com.ekyvra.app.model.EstadoMedicion;
+import com.ekyvra.app.model.HistorialFifo;
 import com.ekyvra.app.model.Medicion;
 import com.ekyvra.app.model.Sexo;
 import com.ekyvra.app.protocol.Comando;
@@ -68,7 +69,7 @@ public class EnlaceTest implements ControladorMedicion.Observador {
     private static final String RESULTADO = "{\"evento\":\"resultado\",\"bpm\":76,\"latidos\":38,\"estado\":\"Normal\",";
     private final EnlaceLocal bt = new EnlaceLocal();
     private final ControladorConfiguracion config = new ControladorConfiguracion(bt, bt);
-    private final ControladorMedicion medicion = new ControladorMedicion(bt, config);
+    private final ControladorMedicion medicion = new ControladorMedicion(bt, config, new HistorialFifo());
     private final Configuracion infantil = Configuracion.predeterminada().conPerfil(10, 32, 140, Sexo.HOMBRE, null);
     private final List<int[]> ondas = new ArrayList<>();
     private String detalle;

@@ -17,6 +17,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -29,6 +30,7 @@ import com.ekyvra.app.bluetooth.Hc05BluetoothService;
 import com.ekyvra.app.controller.ControladorConfiguracion;
 import com.ekyvra.app.controller.ControladorConexion;
 import com.ekyvra.app.controller.ControladorMedicion;
+import com.ekyvra.app.data.HistorialLocal;
 import com.ekyvra.app.model.CategoriaImc;
 import com.ekyvra.app.model.Configuracion;
 import com.ekyvra.app.model.CondicionFisica;
@@ -56,6 +58,7 @@ public class MainActivity extends AppCompatActivity
     private static final int CODIGO_PERMISOS = 1001;
     private static final int PESTANA_MEDICION = 0;
     private static final int PESTANA_CONFIGURAR = 1;
+    private static final int PESTANA_DIAGNOSTICO = 2;
 
     /**
      * Margen del cronometro de espera: 30 s de toma (Evento.MILISEGUNDOS) mas
@@ -73,6 +76,12 @@ public class MainActivity extends AppCompatActivity
     private View pestanaMedicion;
     private View pestanaConfiguracion;
     private View pestanaExtra;
+    private int pestanaAnterior;
+    private final OnBackPressedCallback cerrarDiagnostico = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() {
+            irAPestana(pestanaAnterior);
+        }
+    };
 
     public interface Extension {
         View crearPanel(MainActivity actividad, Hc05BluetoothService servicio,
@@ -126,7 +135,7 @@ public class MainActivity extends AppCompatActivity
             btnConectar.postDelayed(tarea, ms);
             return () -> btnConectar.removeCallbacks(tarea);
         });
-        medicion = new ControladorMedicion(servicio, configuracion);
+        medicion = new ControladorMedicion(servicio, configuracion, HistorialLocal.abrir(this));
 
         conexion.agregarObservador(this);
         medicion.agregarObservador(this);
@@ -135,16 +144,26 @@ public class MainActivity extends AppCompatActivity
 
         prepararPestanas();
         if (getApplication() instanceof Extension extension) {
+            // El panel recoge el registro desde la conexión, incluso antes de abrirlo.
             pestanaExtra = extension.crearPanel(this, servicio, configuracion, medicion);
             pestanaExtra.setVisibility(View.GONE);
             ((android.view.ViewGroup) pestanaMedicion.getParent()).addView(pestanaExtra);
-            pestanas.addTab(pestanas.newTab().setText(pestanaExtra.getContentDescription()));
+            getOnBackPressedDispatcher().addCallback(this, cerrarDiagnostico);
+            findViewById(R.id.txtTitulo).setOnLongClickListener(v -> {
+                if (cerrarDiagnostico.isEnabled()) {
+                    cerrarDiagnostico.handleOnBackPressed();
+                } else {
+                    pestanaAnterior = pestanas.getSelectedTabPosition();
+                    pestanas.addTab(pestanas.newTab().setText(pestanaExtra.getContentDescription()), true);
+                }
+                return true;
+            });
         }
         prepararSpinner();
         prepararSpinnersConfiguracion();
         prepararBotones();
         pintarConfiguracion(configuracion.getConfiguracion());
-        pintarHistorial(new ArrayList<>());
+        pintarHistorial(medicion.getHistorial().aListaMasRecientePrimero());
         actualizarVistaImc();
 
         pedirPermisosBluetooth();
@@ -307,7 +326,17 @@ public class MainActivity extends AppCompatActivity
         boolean configurar = posicion == PESTANA_CONFIGURAR;
         pestanaMedicion.setVisibility(posicion == PESTANA_MEDICION ? View.VISIBLE : View.GONE);
         pestanaConfiguracion.setVisibility(configurar ? View.VISIBLE : View.GONE);
-        if (pestanaExtra != null) pestanaExtra.setVisibility(posicion == 2 ? View.VISIBLE : View.GONE);
+        if (pestanaExtra != null) {
+            boolean diagnostico = posicion == PESTANA_DIAGNOSTICO;
+            pestanaExtra.setVisibility(diagnostico ? View.VISIBLE : View.GONE);
+            if (diagnostico || cerrarDiagnostico.isEnabled()) {
+                findViewById(R.id.contenido).scrollTo(0, 0);
+            }
+            cerrarDiagnostico.setEnabled(diagnostico);
+            if (!diagnostico && pestanas.getTabCount() > PESTANA_DIAGNOSTICO) {
+                pestanas.removeTabAt(PESTANA_DIAGNOSTICO);
+            }
+        }
     }
 
     // ---------------------------------------------------------------

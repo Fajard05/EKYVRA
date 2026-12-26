@@ -120,7 +120,7 @@ final class Panel extends LinearLayout implements Hc05BluetoothService.Traza, Co
     }
 
     private void copiar() {
-        String texto = "EKYVRA Diagnóstico 04 · Android " + Build.VERSION.RELEASE + "\n"
+        String texto = getContext().getString(R.string.encabezado_registro, Build.VERSION.RELEASE) + "\n"
                 + estado() + "\n" + registro.resumenBle() + "\n" + perfil + suscripcion
                 + "\n\n" + registro.texto();
         ClipboardManager c = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
