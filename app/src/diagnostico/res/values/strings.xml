@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">EKYVRA BLE 05</string>
+    <string name="app_name">EKYVRA</string>
     <string name="encabezado_registro">EKYVRA Diagnóstico 05 · Android %1$s</string>
 </resources>

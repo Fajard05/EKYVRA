@@ -12,7 +12,7 @@ android {
         minSdk 21
         targetSdk 34
         versionCode 2
-        versionName "1.0"
+        versionName "1.1"
     }
 
     buildTypes {
@@ -20,7 +20,6 @@ android {
             initWith debug
             // Mantener el identificador permite actualizar la instalación BLE 04.
             applicationIdSuffix ".diagnostico04"
-            versionNameSuffix "-05"
             matchingFallbacks = ['debug']
         }
         release {
