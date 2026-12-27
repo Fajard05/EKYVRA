@@ -15,8 +15,12 @@ const uint8_t pinSensor = A0;
 const uint8_t ledVerde = 8, ledAmarillo = 9, ledRojo = 10;
 const unsigned long DURACION_PRUEBA = 30000UL;
 const unsigned long INTERVALO_MUESTRA = 20UL;
-const unsigned long ANTI_REBOTE = 250UL;
-const int AMPLITUD_MINIMA = 15;
+const unsigned long INTERVALO_OLED = 200UL;
+const unsigned long ANTI_REBOTE = 300UL;
+const unsigned long CALIB_ASENTAMIENTO_MS = 2000UL;
+const uint8_t CALIB_VENTANAS = 3;
+const unsigned long CALIB_VENTANA_MS = 1000UL;
+const int AMPLITUD_MINIMA = 18;
 const int ZONA_GRAFICA_Y = 15;
 
 const uint8_t MIN_PREDETERMINADO = 60, MAX_PREDETERMINADO = 100;
@@ -27,9 +31,11 @@ enum Est : uint8_t {
 };
 
 bool pruebaActiva = false, latidoDetectado = false, ledsAlertaActivos = false;
-unsigned long tiempoInicio, ultimaMuestra, ultimaTelemetria, ultimaContada, tiempoAlerta;
+unsigned long tiempoInicio, ultimaMuestra, ultimaTelemetria, ultimaContada;
+unsigned long ultimaDecaimiento, ultimaOled, tiempoAlerta;
 int contadorLatidos = 0;
-int lecturaAnterior, maxReciente, minReciente;
+int m0, m1, m2, medAnt;
+int maxReciente, minReciente, amplitudRef;
 int xPos, yPosAnt;
 
 // Una linea compacta de la app cabe en los 63 bytes utiles de SoftwareSerial.
@@ -86,36 +92,100 @@ void apagarLEDs() {
   digitalWrite(ledRojo, LOW);
 }
 
-void iniciarPrueba() {
-  apagarLEDs();
-  ledsAlertaActivos = false;
-  contadorLatidos = 0;
-  latidoDetectado = false;
-  maxReciente = 0;
-  minReciente = 1023;
-  xPos = 0;
-  nOnda = divOnda = 0;
+int mediana3(int a, int b, int c) {
+  if (a > b) { int t = a; a = b; b = t; }
+  if (b > c) { int t = b; b = c; c = t; }
+  if (a > b) { int t = a; a = b; b = t; }
+  return b;
+}
+
+int filtrarLectura() {
+  int raw = analogRead(pinSensor);
+  m0 = m1;
+  m1 = m2;
+  m2 = raw;
+  int med = mediana3(m0, m1, m2);
+  int valor = (medAnt + med) / 2;
+  medAnt = med;
+  return valor;
+}
+
+void mostrarPantallaCalibracion(uint8_t segRestantes) {
   oled.clearDisplay();
   oled.setTextSize(1);
   oled.setCursor(0, 0);
   mostrarRango();
   oled.println(F("Coloca el dedo..."));
+  oled.print(F("Calibrando: "));
+  oled.print(segRestantes);
+  oled.println('s');
   oled.display();
+}
+
+void iniciarPrueba() {
+  apagarLEDs();
+  ledsAlertaActivos = false;
+  contadorLatidos = 0;
+  latidoDetectado = false;
+  amplitudRef = 0;
+  xPos = 0;
+  nOnda = divOnda = 0;
+  mostrarPantallaCalibracion(5);
   BT.println(F("{\"evento\":\"inicio\",\"estado\":\"calibrando\"}"));
 
-  // Inicializar el promedio con una lectura real: un cero artificial creaba
-  // un flanco ascendente incluso con una entrada completamente constante.
+  // Sembrar el filtro con lecturas reales y descartar los primeros 2 s
+  // para que el sensor y el dedo se estabilicen antes de medir el umbral.
+  m0 = m1 = m2 = medAnt = analogRead(pinSensor);
   unsigned long t0 = millis();
-  do {
-    lecturaAnterior = analogRead(pinSensor);
-    maxReciente = max(maxReciente, lecturaAnterior);
-    minReciente = min(minReciente, lecturaAnterior);
-    delay(20);
-  } while (millis() - t0 < 1500);
+  bool mostro4s = false;
+  while (millis() - t0 < CALIB_ASENTAMIENTO_MS) {
+    filtrarLectura();
+    if (!mostro4s && millis() - t0 >= 1000UL) {
+      mostro4s = true;
+      mostrarPantallaCalibracion(4);
+    }
+    delay(INTERVALO_MUESTRA);
+  }
+
+  // Medir 3 ventanas de 1 s y tomar la mediana de amplitud para ignorar tirones.
+  int ampVentana[CALIB_VENTANAS];
+  int ultMin = 1023, ultMax = 0, ultValor = medAnt;
+  for (uint8_t w = 0; w < CALIB_VENTANAS; ++w) {
+    mostrarPantallaCalibracion(CALIB_VENTANAS - w);
+    int wMin = 1023, wMax = 0;
+    unsigned long tv = millis();
+    while (millis() - tv < CALIB_VENTANA_MS) {
+      int v = filtrarLectura();
+      wMin = min(wMin, v);
+      wMax = max(wMax, v);
+      ultValor = v;
+      delay(INTERVALO_MUESTRA);
+    }
+    ampVentana[w] = wMax - wMin;
+    ultMin = wMin;
+    ultMax = wMax;
+  }
+
+  int ampMed = mediana3(ampVentana[0], ampVentana[1], ampVentana[2]);
+  if (ampMed >= AMPLITUD_MINIMA) {
+    amplitudRef = min(ampMed, 300);
+    int ampUlt = ultMax - ultMin;
+    if (ampUlt >= AMPLITUD_MINIMA && ampUlt <= (amplitudRef * 3) / 2) {
+      minReciente = ultMin;
+      maxReciente = ultMax;
+    } else {
+      minReciente = ultValor - amplitudRef / 2;
+      maxReciente = ultValor + amplitudRef / 2;
+    }
+  } else {
+    minReciente = ultMin;
+    maxReciente = ultMax;
+  }
+
   oled.clearDisplay();
   tiempoInicio = millis();
   ultimaContada = tiempoInicio - ANTI_REBOTE;
-  ultimaMuestra = ultimaTelemetria = tiempoInicio;
+  ultimaMuestra = ultimaTelemetria = ultimaDecaimiento = ultimaOled = tiempoInicio;
   pruebaActiva = true;
 }
 
@@ -245,16 +315,50 @@ void enviarOnda() {
 }
 
 void muestrear(unsigned long ahora) {
-  int lectura = analogRead(pinSensor);
-  int valor = (lecturaAnterior + lectura) / 2;
-  lecturaAnterior = lectura;
-  int paso = 1 + (int)(((ahora - ultimaMuestra) * 20UL) / 1000UL);
+  int valor = filtrarLectura();
+
+  int limitePaso = (amplitudRef >= AMPLITUD_MINIMA) ? max(4, amplitudRef / 2) : 1023;
+  if (valor > maxReciente) {
+    maxReciente += min(valor - maxReciente, limitePaso);
+    if (amplitudRef >= AMPLITUD_MINIMA) {
+      int techoAmp = max(AMPLITUD_MINIMA * 2, (amplitudRef * 8) / 5);
+      if (maxReciente - minReciente > techoAmp) {
+        minReciente = maxReciente - techoAmp;
+      }
+    }
+  }
+  if (valor < minReciente) {
+    minReciente -= min(minReciente - valor, limitePaso);
+    if (amplitudRef >= AMPLITUD_MINIMA) {
+      int techoAmp = max(AMPLITUD_MINIMA * 2, (amplitudRef * 8) / 5);
+      if (maxReciente - minReciente > techoAmp) {
+        maxReciente = minReciente + techoAmp;
+      }
+    }
+  }
+
+  if (ahora - ultimaDecaimiento >= 100UL) {
+    unsigned long ticks = (ahora - ultimaDecaimiento) / 100UL;
+    ultimaDecaimiento += ticks * 100UL;
+    int ampActual = maxReciente - minReciente;
+    int dec = (int)ticks;
+    if (amplitudRef >= AMPLITUD_MINIMA && ampActual > amplitudRef) {
+      dec += (ampActual - amplitudRef) / 6;
+    }
+    int piso = (amplitudRef >= AMPLITUD_MINIMA && (ahora - ultimaContada) < 2500UL)
+               ? max(AMPLITUD_MINIMA, (amplitudRef * 3) / 5)
+               : AMPLITUD_MINIMA;
+    if (ampActual > piso) {
+      int recorte = min(dec, (ampActual - piso) / 2);
+      maxReciente -= recorte;
+      minReciente += recorte;
+    }
+  }
   ultimaMuestra = ahora;
-  maxReciente = max(maxReciente - paso, valor);
-  minReciente = min(minReciente + paso, valor);
+
   int amplitud = maxReciente - minReciente;
-  int umbralAlto = minReciente + (amplitud * 2) / 3;
-  int umbralBajo = minReciente + amplitud / 3;
+  int umbralAlto = minReciente + (amplitud * 13) / 20;
+  int umbralBajo = minReciente + (amplitud * 7) / 20;
 #ifdef DEBUG_SERIAL
   Serial.print(valor);
   Serial.print(' ');
@@ -268,6 +372,10 @@ void muestrear(unsigned long ahora) {
     }
   } else if (latidoDetectado && valor <= umbralBajo) {
     latidoDetectado = false;
+    if (amplitud >= AMPLITUD_MINIMA) {
+      if (amplitudRef == 0) amplitudRef = min(amplitud, 300);
+      else amplitudRef = (amplitudRef * 3 + min(amplitud, 300)) / 4;
+    }
   }
 
   unsigned long transcurrido = ahora - tiempoInicio;
@@ -341,6 +449,9 @@ void setup() {
   Serial.begin(115200);
 #endif
   oled.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+#ifdef ARDUINO
+  Wire.setClock(400000UL);
+#endif
   oled.clearDisplay();
   oled.setTextColor(SSD1306_WHITE);
   oled.setTextSize(1);
@@ -355,7 +466,7 @@ void setup() {
 
 void loop() {
   procesarBT();
-  // R puede calibrar durante 1,5 s. Tomar la hora DESPUES evita la resta sin signo negativa.
+  // R calibra durante 5 s. Tomar la hora DESPUES evita la resta sin signo negativa.
   unsigned long ahora = millis();
   if (ledsAlertaActivos && ahora - tiempoAlerta >= 2000UL) {
     ledsAlertaActivos = false;
@@ -369,7 +480,7 @@ void loop() {
   }
   if (ahora - ultimaMuestra < INTERVALO_MUESTRA) return;
   muestrear(ahora);
-  // Evitar sumar dos transmisiones bloqueantes y el refresco OLED entre lecturas.
+  // Evitar sumar dos transmisiones bloqueantes y limitar el refresco OLED a 5 Hz.
   if (nOnda == ONDA_LOTE) {
     enviarOnda();
   } else if (ahora - ultimaTelemetria >= 1000UL) {
@@ -378,7 +489,8 @@ void loop() {
     BT.print(F(",\"latidos\":")); BT.print(contadorLatidos);
     BT.print(F(",\"restantes\":")); BT.print((DURACION_PRUEBA - transcurrido + 999) / 1000);
     BT.println('}');
-  } else {
+  } else if (ahora - ultimaOled >= INTERVALO_OLED) {
+    ultimaOled = ahora;
     oled.display();
   }
 }

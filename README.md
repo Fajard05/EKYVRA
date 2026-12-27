@@ -28,7 +28,7 @@ el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
    la versión del firmware, el enlace y la velocidad; usa **Reintentar sincronización**
    cuando la placa esté libre. El botón **Tomar muestra** espera la confirmación.
 6. Apoya el dedo en el sensor antes de pulsar **Tomar muestra**. Mantenlo quieto
-   durante la calibración (1,5 s) y los 30 s siguientes. Comprueba que aparecen
+   durante la calibración (5 s) y los 30 s siguientes. Comprueba que aparecen
    la onda y los BPM en ambas pantallas. El móvil recibe menos puntos que la OLED.
    Al girar el teléfono, comprueba que el contador continúa y el enlace permanece activo.
 7. Compara BPM y estado final en ambas pantallas. El LED indica bajo (amarillo),
@@ -50,7 +50,7 @@ el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
 | Android · `view/` | Pestañas, gráfica `OndaView`, resultado e historial. |
 | Android · `data/HistorialLocal` | Guarda fecha, BPM, latidos, estado y límites originales. El historial queda fuera de las copias de seguridad y de la transferencia entre dispositivos. |
 | Android · `protocol/` y `bluetooth/` | Comandos, eventos, Bluetooth clásico SPP y UART sobre BLE. |
-| Arduino · `EKYVRA.ino` | Lectura A0, media móvil de dos lecturas, detección de flancos, conteo, OLED, LED y telemetría. |
+| Arduino · `EKYVRA.ino` | Lectura A0, filtro de mediana de 3 muestras y media móvil, detección de flancos, conteo, OLED, LED y telemetría. |
 
 Las tablas proceden de *Frecuencia cardíaca: valores y factores*, secciones 1, 2, 3 y 7.
 Se usan meses cumplidos, con cambio de fila al alcanzar la edad inicial de la siguiente.
@@ -110,7 +110,8 @@ Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmM
 - El móvil espera cada respuesta antes del siguiente comando de sincronización porque
   `SoftwareSerial` bloquea la recepción mientras transmite. Los comandos compactos
   caben en el búfer de 64 bytes. Se rechazan perfiles parciales, invertidos o duplicados.
-- La señal usa umbrales adaptativos de 2/3 y 1/3 de la amplitud, independientes
+- La señal calibra 5 s (2 s de asentamiento y 3 ventanas de 1 s por mediana) y usa
+  umbrales adaptativos acotados del 65 % y 35 % de la amplitud, independientes
   de los límites de BPM. Se transmite una de cada tres lecturas filtradas, en lotes de
   hasta cinco puntos ADC (0–1023). `t` es el instante del último punto en ms desde
   el inicio de la toma. `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
