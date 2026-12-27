@@ -110,7 +110,7 @@ Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmM
 - El móvil espera cada respuesta antes del siguiente comando de sincronización porque
   `SoftwareSerial` bloquea la recepción mientras transmite. Los comandos compactos
   caben en el búfer de 64 bytes. Se rechazan perfiles parciales, invertidos o duplicados.
-- La señal usa umbrales adaptativos del 70 % y 30 % de la amplitud, independientes
+- La señal usa un umbral fijo de 520 en el ADC (0–1023), independiente
   de los límites de BPM. Se transmite una de cada tres lecturas filtradas, en lotes de
   hasta cinco puntos ADC (0–1023). `t` es el instante del último punto en ms desde
   el inicio de la toma. `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
