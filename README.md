@@ -28,8 +28,9 @@ el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
    la versión del firmware, el enlace y la velocidad; usa **Reintentar sincronización**
    cuando la placa esté libre. El botón **Tomar muestra** espera la confirmación.
 6. Apoya el dedo en el sensor antes de pulsar **Tomar muestra**. Mantenlo quieto
-   durante la calibración (5 s) y los 30 s siguientes. Comprueba que aparecen
-   la onda y los BPM en ambas pantallas. El móvil recibe menos puntos que la OLED.
+   durante la calibración (5 s) y los 30 s siguientes. Comprueba que aparece
+   la onda en ambas pantallas; los BPM solo se muestran al completar los 30 s.
+   El móvil recibe menos puntos que la OLED.
    Al girar el teléfono, comprueba que el contador continúa y el enlace permanece activo.
 7. Compara BPM y estado final en ambas pantallas. El LED indica bajo (amarillo),
    normal (verde) o alto (rojo). Si no se contó ningún latido, se indica **Sin señal**,
@@ -101,7 +102,6 @@ Arduino → {"evento":"onda","estado":"on"}
 Android → R
 Arduino → {"evento":"inicio","estado":"calibrando"}
 Arduino → {"e":"o","t":410,"v":[510,515,528,520,512]}
-Arduino → {"evento":"muestra","bpm":100,"latidos":25,"restantes":15}
 Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmMin":67,"bpmMax":103,"menor":1}
 ```
 
@@ -114,7 +114,9 @@ Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmM
   umbrales adaptativos acotados del 65 % y 35 % de la amplitud, independientes
   de los límites de BPM. Se transmite una de cada tres lecturas filtradas, en lotes de
   hasta cinco puntos ADC (0–1023). `t` es el instante del último punto en ms desde
-  el inicio de la toma. `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
+  el inicio de la toma y la app lo usa para la cuenta atrás. Durante la toma solo se
+  envía la onda: los BPM llegan una vez, en `resultado`.
+  `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
 - El resultado de 30 s es `latidos × 2`. La aplicación comprueba que coincidan
   conteo, BPM, clasificación y rango antes de permitir el guardado.
 

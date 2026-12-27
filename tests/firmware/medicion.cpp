@@ -52,11 +52,18 @@ void verificarSinSenal() {
 void verificarPulsoYOnda() {
   enviar("{\"cmd\":\"onda\",\"on\":1}\n");
   enviar("R\n");
+  BT.texto[0] = 0;
   for (int i = 1; i <= 1500; ++i) {
     // Un flanco por segundo en el ADC del PC. No se tocan los contadores del sketch.
     entrada = (i % 50 >= 10 && i % 50 < 20) ? 620 : 512;
     delay(20);
     loop();
+    // Los BPM solo aparecen al completar la toma, en el enlace y en la OLED.
+    if (i < 1500) {
+      assert(!strstr(BT.texto, "bpm"));
+      assert(strstr(oled.texto, "Midiendo ") && !strstr(oled.texto, "bpm")
+             && !strstr(oled.texto, "BPM"));
+    }
     if (i == 20) {
       assert(strstr(BT.texto, "{\"e\":\"o\",\"t\":300,\"v\":[512,512,512,620,620]}"));
       enviar("{\"cmd\":\"onda\",\"on\":0}\n");
@@ -64,6 +71,7 @@ void verificarPulsoYOnda() {
   }
   assert(!strstr(BT.texto, "\"v\":"));
   assert(strstr(BT.texto, "\"bpm\":60,\"latidos\":30,\"estado\":\"Bajo para la edad\""));
+  assert(strstr(oled.texto, "60 BPM"));
   assert(strstr(oled.texto, "Bajo para la edad") && pines[9] && !pines[8] && !pines[10]);
   enviar("{\"cmd\":\"reset\"}\n");
   assert(!menor && bpmMin == 60 && bpmMax == 100);

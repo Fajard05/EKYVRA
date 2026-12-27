@@ -15,8 +15,8 @@ import java.util.ArrayDeque;
 
 /**
  * Lienzo de la onda del pulso. Recibe los lotes de muestras del Arduino y pinta
- * una polilinea autoescalada (el rango 0..1023 del sensor se ajusta al alto del
- * vista). Si el modulo no transmite la onda, muestra el motivo.
+ * una curva suave autoescalada que pasa por cada muestra (el rango 0..1023 del
+ * sensor se ajusta al alto de la vista). Si el modulo no transmite la onda, muestra el motivo.
  */
 public final class OndaView extends View {
 
@@ -24,6 +24,7 @@ public final class OndaView extends View {
     private static final int MAX_PUNTOS = 100;
 
     private final ArrayDeque<Integer> valores = new ArrayDeque<>();
+    private final float[] alturas = new float[MAX_PUNTOS];
     private final Path trazo = new Path();
     private final Paint pintaLinea = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pintaBase = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -109,20 +110,35 @@ public final class OndaView extends View {
         int rango = Math.max(50, maximo - minimo);
         float margen = dp(8);
 
-        trazo.reset();
-        int i = 0;
+        int n = 0;
         for (int valor : valores) {
-            float x = (ancho - 1) * (i / (float) (MAX_PUNTOS - 1));
             float relacion = 0.5f + (valor - medio) / rango;
-            float y = alto - margen - relacion * (alto - 2 * margen);
-            if (i == 0) {
-                trazo.moveTo(x, y);
-            } else {
-                trazo.lineTo(x, y);
-            }
-            i++;
+            alturas[n++] = alto - margen - relacion * (alto - 2 * margen);
+        }
+        float paso = (ancho - 1) / (float) (MAX_PUNTOS - 1);
+        trazo.reset();
+        trazo.moveTo(0, alturas[0]);
+        for (int i = 1; i < n; i++) {
+            float y0 = alturas[i - 1];
+            float y1 = alturas[i];
+            float x0 = (i - 1) * paso;
+            trazo.cubicTo(x0 + paso / 3, acotar(y0 + pendiente(i - 1, n) / 3, y0, y1),
+                    x0 + 2 * paso / 3, acotar(y1 - pendiente(i, n) / 3, y0, y1),
+                    x0 + paso, y1);
         }
         canvas.drawPath(trazo, pintaLinea);
+    }
+
+    /** Inclinacion de la curva en un punto, segun sus vecinos. */
+    private float pendiente(int i, int n) {
+        int previo = Math.max(0, i - 1);
+        int siguiente = Math.min(n - 1, i + 1);
+        return (alturas[siguiente] - alturas[previo]) / (siguiente - previo);
+    }
+
+    /** La curva no sale del tramo entre dos muestras: no inventa picos. */
+    private static float acotar(float y, float a, float b) {
+        return Math.max(Math.min(a, b), Math.min(Math.max(a, b), y));
     }
 
     private void dibujarAviso(Canvas canvas, int ancho, int alto) {

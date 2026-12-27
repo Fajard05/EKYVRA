@@ -100,7 +100,8 @@ public final class ControladorMedicion implements BluetoothService.Observador {
                 break;
             case MUESTRA:
                 if (!enProceso() || !iniciada) return;
-                progreso(e.getBpm(), e.getLatidos(), e.getRestantes(), EstadoMedicion.EN_PROCESO);
+                // Firmware anterior: solo se usa el tiempo. Los BPM se muestran al final.
+                progreso(0, 0, e.getRestantes(), EstadoMedicion.EN_PROCESO);
                 break;
             case RESULTADO:
                 if (enProceso() && iniciada) finalizar(e);
@@ -113,6 +114,9 @@ public final class ControladorMedicion implements BluetoothService.Observador {
                         || e.getTiempo() <= ultimoTiempo || e.getTiempo() > Evento.MILISEGUNDOS) return;
                 ultimoTiempo = e.getTiempo();
                 for (Observador o : observadores) o.onOnda(e.getMuestras());
+                // La onda es lo unico que llega durante la toma: su instante marca la cuenta atras.
+                progreso(0, 0, (int) ((Evento.MILISEGUNDOS - ultimoTiempo + 999) / 1000),
+                        EstadoMedicion.EN_PROCESO);
                 break;
             case ERROR:
                 cancelarEspera();

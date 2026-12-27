@@ -31,7 +31,7 @@ enum Est : uint8_t {
 };
 
 bool pruebaActiva = false, latidoDetectado = false, ledsAlertaActivos = false;
-unsigned long tiempoInicio, ultimaMuestra, ultimaTelemetria, ultimaContada;
+unsigned long tiempoInicio, ultimaMuestra, ultimaContada;
 unsigned long ultimaDecaimiento, ultimaOled, tiempoAlerta;
 int contadorLatidos = 0;
 int m0, m1, m2, medAnt;
@@ -185,7 +185,7 @@ void iniciarPrueba() {
   oled.clearDisplay();
   tiempoInicio = millis();
   ultimaContada = tiempoInicio - ANTI_REBOTE;
-  ultimaMuestra = ultimaTelemetria = ultimaDecaimiento = ultimaOled = tiempoInicio;
+  ultimaMuestra = ultimaDecaimiento = ultimaOled = tiempoInicio;
   pruebaActiva = true;
 }
 
@@ -389,17 +389,17 @@ void muestrear(unsigned long ahora) {
   int media = max(25, amplitud / 2 + 10);
   int yPos = map(valor, centro - media, centro + media, 63, ZONA_GRAFICA_Y);
   yPos = constrain(yPos, ZONA_GRAFICA_Y, 63);
-  if (!xPos) oled.fillRect(0, ZONA_GRAFICA_Y, 128, 64 - ZONA_GRAFICA_Y, SSD1306_BLACK);
-  else oled.drawLine(xPos - 1, yPosAnt, xPos, yPos, SSD1306_WHITE);
+  // Borrar solo unas columnas por delante: la onda anterior sigue visible en cada barrido.
+  oled.fillRect(xPos, ZONA_GRAFICA_Y, 8, 64 - ZONA_GRAFICA_Y, SSD1306_BLACK);
+  if (xPos) oled.drawLine(xPos - 1, yPosAnt, xPos, yPos, SSD1306_WHITE);
   yPosAnt = yPos;
   xPos = (xPos + 1) % 128;
   oled.fillRect(0, 0, 128, ZONA_GRAFICA_Y, SSD1306_BLACK);
   oled.setCursor(0, 0);
   oled.print(F("Midiendo "));
   oled.print((DURACION_PRUEBA - transcurrido + 999) / 1000);
-  oled.print(F("s  "));
-  oled.print(calcularBpm(transcurrido));
-  oled.print(F("bpm"));
+  oled.print('s');
+  // Los BPM solo se muestran en mostrarResultado(), al completar los 30 s.
 }
 
 void mostrarResultado() {
@@ -480,15 +480,10 @@ void loop() {
   }
   if (ahora - ultimaMuestra < INTERVALO_MUESTRA) return;
   muestrear(ahora);
-  // Evitar sumar dos transmisiones bloqueantes y limitar el refresco OLED a 5 Hz.
+  // Durante la toma solo se transmite la onda; los BPM viajan una vez, en el resultado.
+  // No coincidir envio y OLED (ambos bloquean) y limitar el refresco OLED a 5 Hz.
   if (nOnda == ONDA_LOTE) {
     enviarOnda();
-  } else if (ahora - ultimaTelemetria >= 1000UL) {
-    ultimaTelemetria = ahora;
-    BT.print(F("{\"evento\":\"muestra\",\"bpm\":")); BT.print(calcularBpm(transcurrido));
-    BT.print(F(",\"latidos\":")); BT.print(contadorLatidos);
-    BT.print(F(",\"restantes\":")); BT.print((DURACION_PRUEBA - transcurrido + 999) / 1000);
-    BT.println('}');
   } else if (ahora - ultimaOled >= INTERVALO_OLED) {
     ultimaOled = ahora;
     oled.display();

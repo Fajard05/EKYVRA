@@ -75,15 +75,17 @@ public class EnlaceTest implements ControladorMedicion.Observador {
     private String detalle;
     private EstadoMedicion estado;
     private int bpm;
+    private int restantes;
 
     public EnlaceTest() { medicion.agregarObservador(this); }
     public void onOnda(int[] muestras) { ondas.add(muestras); }
     public void onDisponibilidadOnda(boolean disponible) {}
     public void onResultadoPendiente(Medicion m, String texto) { detalle = texto; }
     public void onMensaje(String mensaje) {}
-    public void onProgreso(int pulso, int latidos, int restantes, EstadoMedicion valor, boolean activo) {
+    public void onProgreso(int pulso, int latidos, int segundos, EstadoMedicion valor, boolean activo) {
         estado = valor;
         bpm = pulso;
+        restantes = segundos;
     }
 
     private void iniciar(String rango) {
@@ -282,11 +284,29 @@ public class EnlaceTest implements ControladorMedicion.Observador {
         assertTrue(medicion.getHistorial().aLista().get(0).getEfectoDetallado().contains("67-103"));
     }
 
+    @Test public void laOndaMarcaElTiempoYLosBpmSoloSalenAlFinal() {
+        iniciar(ADULTO);
+        assertEquals(30, restantes);
+        bt.recibir("{\"e\":\"o\",\"t\":300,\"v\":[510,520,500]}");
+        assertEquals(30, restantes);
+        bt.recibir("{\"e\":\"o\",\"t\":15000,\"v\":[510,520,500]}");
+        assertEquals(15, restantes);
+        assertEquals(0, bpm);
+        assertEquals(EstadoMedicion.EN_PROCESO, estado);
+        bt.recibir("{\"e\":\"o\",\"t\":29980,\"v\":[510]}");
+        assertEquals(1, restantes);
+        assertEquals(0, bpm);
+        bt.recibir(RESULTADO + ADULTO);
+        assertEquals(76, bpm);
+        assertEquals(76, medicion.getPendiente().getBpm());
+    }
+
     @Test public void recibeProgresoYCalculaCondicionEnElMovil() {
         config.aplicarPerfil(Configuracion.predeterminada().conPerfil(20, 70, 170, Sexo.HOMBRE, CondicionFisica.BUENA));
         iniciar(ADULTO);
         bt.recibir("{\"evento\":\"muestra\",\"bpm\":72,\"latidos\":18,\"restantes\":15}");
-        assertEquals(72, bpm);
+        assertEquals("El BPM parcial de un firmware anterior no se muestra", 0, bpm);
+        assertEquals(15, restantes);
         assertNull(medicion.getPendiente());
         bt.recibir(RESULTADO + ADULTO);
         assertEquals(76, bpm);
