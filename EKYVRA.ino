@@ -15,8 +15,8 @@ const uint8_t pinSensor = A0;
 const uint8_t ledVerde = 8, ledAmarillo = 9, ledRojo = 10;
 const unsigned long DURACION_PRUEBA = 30000UL;
 const unsigned long INTERVALO_MUESTRA = 20UL;
-const unsigned long ANTI_REBOTE = 263UL;
-const int UMBRAL_LATIDO = 520;
+const unsigned long ANTI_REBOTE = 250UL;
+const int AMPLITUD_MINIMA = 15;
 const int ZONA_GRAFICA_Y = 15;
 
 const uint8_t MIN_PREDETERMINADO = 60, MAX_PREDETERMINADO = 100;
@@ -29,7 +29,7 @@ enum Est : uint8_t {
 bool pruebaActiva = false, latidoDetectado = false, ledsAlertaActivos = false;
 unsigned long tiempoInicio, ultimaMuestra, ultimaTelemetria, ultimaContada, tiempoAlerta;
 int contadorLatidos = 0;
-int maxReciente, minReciente;
+int lecturaAnterior, maxReciente, minReciente;
 int xPos, yPosAnt;
 
 // Una linea compacta de la app cabe en los 63 bytes utiles de SoftwareSerial.
@@ -103,13 +103,13 @@ void iniciarPrueba() {
   oled.display();
   BT.println(F("{\"evento\":\"inicio\",\"estado\":\"calibrando\"}"));
 
-  // Sembrar max/min con lecturas reales: un cero artificial creaba
+  // Inicializar el promedio con una lectura real: un cero artificial creaba
   // un flanco ascendente incluso con una entrada completamente constante.
   unsigned long t0 = millis();
   do {
-    int v = analogRead(pinSensor);
-    maxReciente = max(maxReciente, v);
-    minReciente = min(minReciente, v);
+    lecturaAnterior = analogRead(pinSensor);
+    maxReciente = max(maxReciente, lecturaAnterior);
+    minReciente = min(minReciente, lecturaAnterior);
     delay(20);
   } while (millis() - t0 < 1500);
   oled.clearDisplay();
@@ -245,24 +245,28 @@ void enviarOnda() {
 }
 
 void muestrear(unsigned long ahora) {
-  int valor = analogRead(pinSensor);
+  int lectura = analogRead(pinSensor);
+  int valor = (lecturaAnterior + lectura) / 2;
+  lecturaAnterior = lectura;
   int paso = 1 + (int)(((ahora - ultimaMuestra) * 20UL) / 1000UL);
   ultimaMuestra = ahora;
   maxReciente = max(maxReciente - paso, valor);
   minReciente = min(minReciente + paso, valor);
   int amplitud = maxReciente - minReciente;
+  int umbralAlto = minReciente + (amplitud * 2) / 3;
+  int umbralBajo = minReciente + amplitud / 3;
 #ifdef DEBUG_SERIAL
   Serial.print(valor);
   Serial.print(' ');
-  Serial.println(UMBRAL_LATIDO);
+  Serial.println(umbralAlto);
 #endif
-  if (!latidoDetectado && valor >= UMBRAL_LATIDO) {
+  if (!latidoDetectado && amplitud >= AMPLITUD_MINIMA && valor >= umbralAlto) {
     latidoDetectado = true;
     if (ahora - ultimaContada >= ANTI_REBOTE) {
       contadorLatidos++;
       ultimaContada = ahora;
     }
-  } else if (latidoDetectado && valor < UMBRAL_LATIDO) {
+  } else if (latidoDetectado && valor <= umbralBajo) {
     latidoDetectado = false;
   }
 
