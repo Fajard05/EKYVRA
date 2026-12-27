@@ -15,8 +15,8 @@ const uint8_t pinSensor = A0;
 const uint8_t ledVerde = 8, ledAmarillo = 9, ledRojo = 10;
 const unsigned long DURACION_PRUEBA = 30000UL;
 const unsigned long INTERVALO_MUESTRA = 20UL;
-const unsigned long ANTI_REBOTE = 250UL;
-const int AMPLITUD_MINIMA = 15;
+const unsigned long ANTI_REBOTE = 263UL;
+const int AMPLITUD_MINIMA = 18;
 const int ZONA_GRAFICA_Y = 15;
 
 const uint8_t MIN_PREDETERMINADO = 60, MAX_PREDETERMINADO = 100;
@@ -251,8 +251,8 @@ void muestrear(unsigned long ahora) {
   maxReciente = max(maxReciente - paso, valor);
   minReciente = min(minReciente + paso, valor);
   int amplitud = maxReciente - minReciente;
-  int umbralAlto = minReciente + (amplitud * 2) / 3;
-  int umbralBajo = minReciente + amplitud / 3;
+  int umbralAlto = minReciente + (amplitud * 41) / 60;
+  int umbralBajo = minReciente + (amplitud * 19) / 60;
 #ifdef DEBUG_SERIAL
   Serial.print(valor);
   Serial.print(' ');
