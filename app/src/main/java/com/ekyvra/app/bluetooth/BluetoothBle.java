@@ -264,7 +264,8 @@ final class BluetoothBle extends BluetoothGattCallback implements Hc05BluetoothS
 
     private void rechazar(String motivo) {
         byte[] parte = cola.element();
-        if (cola.size() == 1 && parte.length == 2 && parte[0] == 'Q' && parte[1] == '\n') {
+        if (cola.size() == 1 && parte.length == 2 && (parte[0] == 'Q' || parte[0] == 'S')
+                && parte[1] == '\n') {
             cola.remove();
             intento.consultaRechazada(motivo);
         } else {

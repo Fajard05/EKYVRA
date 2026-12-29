@@ -140,7 +140,7 @@ public final class ControladorConfiguracion implements BluetoothService.Observad
 
     @Override public void onConsultaRechazada(String detalle) {
         if (esperandoQ) siguiente(detalle);
-        else if (manual == Evento.Tipo.PARAM) terminarConsulta();
+        else if (manual != null) terminarConsulta();
     }
 
     private void enviarPerfil() {

@@ -66,6 +66,14 @@
     <string name="seccion_medicion">Onda y medicion en proceso</string>
     <string name="unidades_bpm">bpm</string>
     <string name="sin_progreso">Sin medicion en curso</string>
+    <string name="mostrar_parciales">Mostrar BPM parciales</string>
+    <string name="segundos_restantes">%1$d s</string>
+    <string name="esperando_inicio">Esperando inicio</string>
+    <string name="calibrando">Calibrando</string>
+    <string name="midiendo">Midiendo</string>
+    <string name="midiendo_parcial">Midiendo · BPM provisionales</string>
+    <string name="esperando_arduino">Esperando resultado</string>
+    <string name="toma_finalizada">Medición finalizada</string>
     <string name="esperando_resultado">Resultado listo para guardar</string>
     <string name="guardar_medicion">Guardar medicion</string>
     <string name="tomar_muestra">Tomar muestra</string>

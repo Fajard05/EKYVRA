@@ -5,8 +5,9 @@ La onda representa la señal óptica filtrada del sensor. No es un electrocardio
 
 ## Primera prueba con el equipo real
 
-**Si ya mides con BLE 04**, instala BLE 05 como actualización y conserva el firmware
-que ya funciona con tu módulo. Este cambio solo afecta a Android.
+**Si ya mides con BLE 05**, instala la variante `diagnostico` de EKYVRA 1.1.1
+como actualización, sin desinstalar la anterior, para conservar el historial.
+La corrección del contador solo afecta a Android y funciona con el firmware 1.1.
 
 Para un montaje nuevo, usa un firmware compatible con el protocolo de la app:
 el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
@@ -28,10 +29,11 @@ el teléfono selecciona el intervalo de BPM y comprueba el acuse de la placa.
    la versión del firmware, el enlace y la velocidad; usa **Reintentar sincronización**
    cuando la placa esté libre. El botón **Tomar muestra** espera la confirmación.
 6. Apoya el dedo en el sensor antes de pulsar **Tomar muestra**. Mantenlo quieto
-   durante la calibración (5 s) y los 30 s siguientes. Comprueba que aparece
-   la onda en ambas pantallas; los BPM solo se muestran al completar los 30 s.
-   El móvil recibe menos puntos que la OLED.
-   Al girar el teléfono, comprueba que el contador continúa y el enlace permanece activo.
+   durante **Calibrando** (5 s) y **Midiendo** (30 s), hasta recibir el resultado.
+   La barra corresponde a los 30 s de toma. Al girar el teléfono o interrumpirse
+   los lotes de onda, el contador continúa. Si el enlace se desconecta, se cancela la toma.
+   Por defecto los BPM aparecen al final. Para ver lecturas provisionales en el móvil,
+   marca **Mostrar BPM parciales** antes de empezar. La OLED de 1.1 muestra solo el valor final.
 7. Compara BPM y estado final en ambas pantallas. El LED indica bajo (amarillo),
    normal (verde) o alto (rojo). Si no se contó ningún latido, se indica **Sin señal**,
    se encienden los tres LED durante 2 s y no se guarda un pulso de cero.
@@ -68,7 +70,7 @@ solapamientos de la guía se mantiene la convención del proyecto: 65 años pert
 Consulta [Cómo interpreta EKYVRA los BPM y la condición física](docs/Tablas-y-condicion-fisica.md)
 para ver las tablas completas y ejemplos de perfiles con el mismo pulso.
 
-## Diagnóstico oculto en EKYVRA BLE 05
+## Diagnóstico oculto en EKYVRA
 
 En la variante `diagnostico`, pulsa **Conectar** una vez. La prueba se inicia
 sola y registra los eventos aunque el panel esté oculto. Mantén pulsado el
@@ -114,9 +116,18 @@ Arduino → {"evento":"resultado","bpm":102,"latidos":51,"estado":"Normal","bpmM
   umbrales adaptativos acotados del 65 % y 35 % de la amplitud, independientes
   de los límites de BPM. Se transmite una de cada tres lecturas filtradas, en lotes de
   hasta cinco puntos ADC (0–1023). `t` es el instante del último punto en ms desde
-  el inicio de la toma y la app lo usa para la cuenta atrás. Durante la toma solo se
-  envía la onda: los BPM llegan una vez, en `resultado`.
-  `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
+  el inicio de la toma. `{"cmd":"onda","on":0}` detiene esos lotes, no el sensor.
+- Tras `R`, Android espera `inicio` hasta 8 s. Desde ese acuse, usa un reloj monotónico
+  para separar la calibración de la toma y ajusta el tiempo con `t` o con `restantes`
+  del firmware anterior. Los paquetes atrasados no hacen retroceder la cuenta.
+  A los 0 s indica **Esperando resultado**. Si pasan 43 s desde `inicio` (5 + 30 + 8
+  de margen) sin `resultado`, descarta la toma y vuelve a sincronizar.
+- El firmware 1.1 envía la onda y el resultado final automáticamente. Con los parciales
+  activados, Android pide `S` tras un lote reciente, como máximo una vez cada 5 s
+  y hasta 2 s antes del final. Si falta una respuesta, deja de preguntar en esa toma.
+  Las consultas añaden trabajo a `SoftwareSerial` y pueden interrumpir brevemente
+  el muestreo. Con BLE 05, Android aprovecha los mensajes `muestra` que ya envía
+  la placa. Ningún valor provisional se clasifica ni se guarda.
 - El resultado de 30 s es `latidos × 2`. La aplicación comprueba que coincidan
   conteo, BPM, clasificación y rango antes de permitir el guardado.
 
@@ -132,8 +143,8 @@ Abre en Android Studio la raíz que contiene `settings.gradle`. Usa JDK 17+, SDK
 
 - APK de depuración: `app/build/outputs/apk/debug/app-debug.apk`.
 - APK con Diagnóstico oculto: `app/build/outputs/apk/diagnostico/app-diagnostico.apk`.
-  Actualiza la instalación BLE 04. La versión 04 solo conservaba las mediciones
-  en memoria, así que el historial persistente comienza al guardar en la 05.
+  Actualiza las instalaciones BLE 04 y 05 con la misma firma. El historial
+  persistente está disponible desde BLE 05.
 - Informe: `app/build/reports/tests/testDebugUnitTest/index.html`.
 - `app/src/test/` contiene las pruebas JUnit y el enlace en memoria. Las dependencias
   `testImplementation` solo se usan en el PC. El APK utiliza `Hc05BluetoothService`.

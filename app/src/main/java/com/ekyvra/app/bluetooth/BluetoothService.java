@@ -22,7 +22,7 @@ public interface BluetoothService {
         /** Una linea completa terminada en \n (JSON o comando suelto). */
         void onLineaRecibida(String linea);
 
-        /** GATT rechazó la consulta Q; el enlace sigue abierto para otra modalidad. */
+        /** GATT rechazó la consulta Q o S; el enlace sigue abierto. */
         default void onConsultaRechazada(String detalle) { }
     }
 

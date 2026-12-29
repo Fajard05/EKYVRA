@@ -14,7 +14,7 @@ import java.util.Locale;
  *   "S"                        consulta estado
  *   "Q"                        consulta el perfil vigente en el Arduino
  *
- * La prueba BLE usa Q antes de enviar el perfil. S consulta el estado manualmente.
+ * La prueba BLE usa Q antes de enviar el perfil. S consulta el estado de la placa.
  *   {"cmd":"perfil",...}       límites inclusivos calculados en Android
  *   {"cmd":"reset"}            vuelve a los valores PREDETERMINADOS de fabrica
  *   {"cmd":"onda","on":N}      activa/desactiva la transmision de la onda
@@ -30,7 +30,7 @@ public final class Comandos {
         return () -> "R";
     }
 
-    /** Consulta de estado puntual ("S") desde Diagnóstico. */
+    /** Consulta de estado puntual ("S") para Diagnóstico o BPM parciales. */
     public static Comando consultarEstado() {
         return () -> "S";
     }

@@ -5,12 +5,16 @@ import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
@@ -60,12 +64,6 @@ public class MainActivity extends AppCompatActivity
     private static final int PESTANA_CONFIGURAR = 1;
     private static final int PESTANA_DIAGNOSTICO = 2;
 
-    /**
-     * Margen del cronometro de espera: 30 s de toma (Evento.MILISEGUNDOS) mas
-     * 8 s de margen para la calibracion de 1,5 s y el enlace Bluetooth.
-     */
-    private static final long ESPERA_RESULTADO_MS = Evento.MILISEGUNDOS + 8000L;
-
     // --- controladores (capa Controller) ---
     private ControladorConexion conexion;
     private ControladorMedicion medicion;
@@ -94,11 +92,6 @@ public class MainActivity extends AppCompatActivity
     private Button btnConectar;
     private EditText inpEdad;
     private Spinner unidadEdad;
-    private final Runnable finEspera = () -> {
-        medicion.cancelarEspera();
-        aviso("Sin resultado del Arduino. Revisa la conexión.");
-        configuracion.sincronizar();
-    };
     private EditText inpPeso;
     private EditText inpAltura;
     private Spinner spinnerSexo;
@@ -112,6 +105,7 @@ public class MainActivity extends AppCompatActivity
     private ProgressBar progressTiempo;
     private TextView txtEstadoMedicion;
     private TextView txtResultado;
+    private CheckBox chkParciales;
     private Button btnReiniciar;
     private Button btnGuardar;
     private TextView txtHistoricoVacio;
@@ -131,11 +125,17 @@ public class MainActivity extends AppCompatActivity
         // Ensamblado: un unico servicio Bluetooth compartido por los 3 controladores
         Hc05BluetoothService servicio = new Hc05BluetoothService(this);
         conexion = new ControladorConexion(servicio);
-        configuracion = new ControladorConfiguracion(servicio, (tarea, ms) -> {
-            btnConectar.postDelayed(tarea, ms);
-            return () -> btnConectar.removeCallbacks(tarea);
-        });
-        medicion = new ControladorMedicion(servicio, configuracion, HistorialLocal.abrir(this));
+        Handler ui = new Handler(Looper.getMainLooper());
+        ControladorMedicion.Reloj reloj = new ControladorMedicion.Reloj() {
+            @Override public long ahora() { return SystemClock.elapsedRealtime(); }
+
+            @Override public Runnable programar(Runnable tarea, long ms) {
+                ui.postDelayed(tarea, ms);
+                return () -> ui.removeCallbacks(tarea);
+            }
+        };
+        configuracion = new ControladorConfiguracion(servicio, reloj);
+        medicion = new ControladorMedicion(servicio, configuracion, HistorialLocal.abrir(this), reloj);
 
         conexion.agregarObservador(this);
         medicion.agregarObservador(this);
@@ -172,15 +172,16 @@ public class MainActivity extends AppCompatActivity
     @Override
     protected void onResume() {
         super.onResume();
+        medicion.actualizarTiempo();
         cargarDispositivos();
     }
 
     @Override
     protected void onDestroy() {
-        btnReiniciar.removeCallbacks(finEspera);
         medicion.getHistorial().eliminarObservador(this);
         conexion.eliminarObservador(this);
         medicion.eliminarObservador(this);
+        medicion.cancelarEspera();
         configuracion.eliminarObservador(this);
         conexion.desconectar();
         super.onDestroy();
@@ -214,6 +215,7 @@ public class MainActivity extends AppCompatActivity
         progressTiempo.setMax(Evento.SEGUNDOS);   // el max del XML es solo el valor por defecto
         txtEstadoMedicion = findViewById(R.id.txtEstadoMedicion);
         txtResultado = findViewById(R.id.txtResultado);
+        chkParciales = findViewById(R.id.chkParciales);
         btnReiniciar = findViewById(R.id.btnReiniciar);
         btnGuardar = findViewById(R.id.btnGuardar);
         txtHistoricoVacio = findViewById(R.id.txtHistoricoVacio);
@@ -251,8 +253,7 @@ public class MainActivity extends AppCompatActivity
 
         btnReiniciar.setOnClickListener(v -> {
             ondaView.limpiar();
-            medicion.reiniciarMedicion();
-            if (medicion.enProceso()) btnReiniciar.postDelayed(finEspera, ESPERA_RESULTADO_MS);
+            medicion.reiniciarMedicion(chkParciales.isChecked());
         });
 
         btnGuardar.setOnClickListener(v -> medicion.guardarPendiente());
@@ -507,25 +508,29 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     public void onProgreso(int bpm, int latidos, int restantes,
-                           EstadoMedicion estado, boolean enProceso) {
+                           EstadoMedicion estado, ControladorMedicion.Fase fase) {
         enHiloUi(() -> {
             actualizarControles();
-            if (!enProceso) btnReiniciar.removeCallbacks(finEspera);
+            boolean enProceso = fase != ControladorMedicion.Fase.INACTIVA;
+            getWindow().getDecorView().setKeepScreenOn(enProceso);
             txtBpm.setText(bpm > 0 ? String.valueOf(bpm) : "--");
+            progressTiempo.setProgress(fase == ControladorMedicion.Fase.MIDIENDO ? restantes : 0);
             if (enProceso) {
-                txtRestantes.setText(restantes >= 0 ? restantes + " s" : "-- s");
-                progressTiempo.setProgress(Math.max(0, restantes));
-                pintarBadge(txtEstadoMedicion, estado.getEtiqueta(), R.color.estado_proceso);
-            } else {
+                txtRestantes.setText(fase == ControladorMedicion.Fase.ESPERANDO_INICIO
+                        ? "-- s" : getString(R.string.segundos_restantes, restantes));
+                int etiqueta = switch (fase) {
+                    case ESPERANDO_INICIO -> R.string.esperando_inicio;
+                    case CALIBRANDO -> R.string.calibrando;
+                    case ESPERANDO_RESULTADO -> R.string.esperando_arduino;
+                    default -> bpm > 0 ? R.string.midiendo_parcial : R.string.midiendo;
+                };
+                pintarBadge(txtEstadoMedicion, getString(etiqueta), R.color.estado_proceso);
+            } else if (estado == EstadoMedicion.EN_PROCESO) {
                 txtRestantes.setText(R.string.sin_progreso);
-                progressTiempo.setProgress(0);
-                if (estado == EstadoMedicion.EN_PROCESO) {
-                    // sin prueba en curso (arranque o enlace perdido)
-                    pintarBadge(txtEstadoMedicion, getString(R.string.sin_progreso),
-                            R.color.estado_senal);
-                } else {
-                    pintarBadge(txtEstadoMedicion, estado.getEtiqueta(), colorDe(estado));
-                }
+                pintarBadge(txtEstadoMedicion, getString(R.string.sin_progreso), R.color.estado_senal);
+            } else {
+                txtRestantes.setText(R.string.toma_finalizada);
+                pintarBadge(txtEstadoMedicion, estado.getEtiqueta(), colorDe(estado));
             }
         });
     }
@@ -615,6 +620,7 @@ public class MainActivity extends AppCompatActivity
 
     private void actualizarControles() {
         boolean libre = !medicion.enProceso() && !configuracion.ocupada();
+        chkParciales.setEnabled(!medicion.enProceso());
         btnReiniciar.setEnabled(libre && configuracion.confirmada());
         findViewById(R.id.btnAplicar).setEnabled(libre);
         findViewById(R.id.btnReset).setEnabled(libre);
