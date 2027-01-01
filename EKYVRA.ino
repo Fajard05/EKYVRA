@@ -3,7 +3,8 @@
 #include <Adafruit_SSD1306.h>
 #include <SoftwareSerial.h>
 
-// EKYVRA: Android selecciona el rango. La placa solo mide y lo compara.
+// EKYVRA (Firmware 2 - Umbral dinamico mejorado):
+// Android selecciona el rango. La placa calibra 5 s y mide con umbral adaptativo anti-ruido.
 #define BT_BAUD 9600
 #define ENVIAR_ONDA 1
 #define DECIMACION_ONDA 3
@@ -20,7 +21,7 @@ const unsigned long ANTI_REBOTE = 300UL;
 const unsigned long CALIB_ASENTAMIENTO_MS = 2000UL;
 const uint8_t CALIB_VENTANAS = 3;
 const unsigned long CALIB_VENTANA_MS = 1000UL;
-const int AMPLITUD_MINIMA = 18;
+const int AMPLITUD_MINIMA = 32;
 const int ZONA_GRAFICA_Y = 15;
 
 const uint8_t MIN_PREDETERMINADO = 60, MAX_PREDETERMINADO = 100;
@@ -34,8 +35,9 @@ bool pruebaActiva = false, latidoDetectado = false, ledsAlertaActivos = false;
 unsigned long tiempoInicio, ultimaMuestra, ultimaContada;
 unsigned long ultimaDecaimiento, ultimaOled, tiempoAlerta;
 int contadorLatidos = 0;
-int m0, m1, m2, medAnt;
+int m0, m1, m2, medAnt, valorPulso, valorPulsoAnt, jitter;
 int maxReciente, minReciente, amplitudRef;
+uint8_t muestrasSobreUmbral = 0;
 int xPos, yPosAnt;
 
 // Una linea compacta de la app cabe en los 63 bytes utiles de SoftwareSerial.
@@ -110,6 +112,13 @@ int filtrarLectura() {
   return valor;
 }
 
+void actualizarPulso(int valor) {
+  valorPulso = (valorPulso + valor) / 2;
+  int delta = valorPulso >= valorPulsoAnt ? valorPulso - valorPulsoAnt : valorPulsoAnt - valorPulso;
+  jitter = (jitter * 15 + delta) / 16;
+  valorPulsoAnt = valorPulso;
+}
+
 void mostrarPantallaCalibracion(uint8_t segRestantes) {
   oled.clearDisplay();
   oled.setTextSize(1);
@@ -127,7 +136,9 @@ void iniciarPrueba() {
   ledsAlertaActivos = false;
   contadorLatidos = 0;
   latidoDetectado = false;
+  muestrasSobreUmbral = 0;
   amplitudRef = 0;
+  jitter = 0;
   xPos = 0;
   nOnda = divOnda = 0;
   mostrarPantallaCalibracion(5);
@@ -135,11 +146,11 @@ void iniciarPrueba() {
 
   // Sembrar el filtro con lecturas reales y descartar los primeros 2 s
   // para que el sensor y el dedo se estabilicen antes de medir el umbral.
-  m0 = m1 = m2 = medAnt = analogRead(pinSensor);
+  m0 = m1 = m2 = medAnt = valorPulso = valorPulsoAnt = analogRead(pinSensor);
   unsigned long t0 = millis();
   bool mostro4s = false;
   while (millis() - t0 < CALIB_ASENTAMIENTO_MS) {
-    filtrarLectura();
+    actualizarPulso(filtrarLectura());
     if (!mostro4s && millis() - t0 >= 1000UL) {
       mostro4s = true;
       mostrarPantallaCalibracion(4);
@@ -147,18 +158,18 @@ void iniciarPrueba() {
     delay(INTERVALO_MUESTRA);
   }
 
-  // Medir 3 ventanas de 1 s y tomar la mediana de amplitud para ignorar tirones.
+  // Medir 3 ventanas de 1 s sobre la senal suavizada y tomar la mediana de amplitud.
   int ampVentana[CALIB_VENTANAS];
-  int ultMin = 1023, ultMax = 0, ultValor = medAnt;
+  int ultMin = 1023, ultMax = 0, ultValor = valorPulso;
   for (uint8_t w = 0; w < CALIB_VENTANAS; ++w) {
     mostrarPantallaCalibracion(CALIB_VENTANAS - w);
     int wMin = 1023, wMax = 0;
     unsigned long tv = millis();
     while (millis() - tv < CALIB_VENTANA_MS) {
-      int v = filtrarLectura();
-      wMin = min(wMin, v);
-      wMax = max(wMax, v);
-      ultValor = v;
+      actualizarPulso(filtrarLectura());
+      wMin = min(wMin, valorPulso);
+      wMax = max(wMax, valorPulso);
+      ultValor = valorPulso;
       delay(INTERVALO_MUESTRA);
     }
     ampVentana[w] = wMax - wMin;
@@ -167,10 +178,12 @@ void iniciarPrueba() {
   }
 
   int ampMed = mediana3(ampVentana[0], ampVentana[1], ampVentana[2]);
-  if (ampMed >= AMPLITUD_MINIMA) {
+  int umbralRuido = max(AMPLITUD_MINIMA, jitter * 4);
+  bool enRango = ultValor >= 80 && ultValor <= 940;
+  if (enRango && ampMed >= umbralRuido) {
     amplitudRef = min(ampMed, 300);
     int ampUlt = ultMax - ultMin;
-    if (ampUlt >= AMPLITUD_MINIMA && ampUlt <= (amplitudRef * 3) / 2) {
+    if (ampUlt >= umbralRuido && ampUlt <= (amplitudRef * 3) / 2) {
       minReciente = ultMin;
       maxReciente = ultMax;
     } else {
@@ -178,8 +191,8 @@ void iniciarPrueba() {
       maxReciente = ultValor + amplitudRef / 2;
     }
   } else {
-    minReciente = ultMin;
-    maxReciente = ultMax;
+    minReciente = ultValor;
+    maxReciente = ultValor;
   }
 
   oled.clearDisplay();
@@ -316,10 +329,11 @@ void enviarOnda() {
 
 void muestrear(unsigned long ahora) {
   int valor = filtrarLectura();
+  actualizarPulso(valor);
 
   int limitePaso = (amplitudRef >= AMPLITUD_MINIMA) ? max(4, amplitudRef / 2) : 1023;
-  if (valor > maxReciente) {
-    maxReciente += min(valor - maxReciente, limitePaso);
+  if (valorPulso > maxReciente) {
+    maxReciente += min(valorPulso - maxReciente, limitePaso);
     if (amplitudRef >= AMPLITUD_MINIMA) {
       int techoAmp = max(AMPLITUD_MINIMA * 2, (amplitudRef * 8) / 5);
       if (maxReciente - minReciente > techoAmp) {
@@ -327,8 +341,8 @@ void muestrear(unsigned long ahora) {
       }
     }
   }
-  if (valor < minReciente) {
-    minReciente -= min(minReciente - valor, limitePaso);
+  if (valorPulso < minReciente) {
+    minReciente -= min(minReciente - valorPulso, limitePaso);
     if (amplitudRef >= AMPLITUD_MINIMA) {
       int techoAmp = max(AMPLITUD_MINIMA * 2, (amplitudRef * 8) / 5);
       if (maxReciente - minReciente > techoAmp) {
@@ -360,21 +374,28 @@ void muestrear(unsigned long ahora) {
   int umbralAlto = minReciente + (amplitud * 13) / 20;
   int umbralBajo = minReciente + (amplitud * 7) / 20;
 #ifdef DEBUG_SERIAL
-  Serial.print(valor);
+  Serial.print(valorPulso);
   Serial.print(' ');
   Serial.println(umbralAlto);
 #endif
-  if (!latidoDetectado && amplitud >= AMPLITUD_MINIMA && valor >= umbralAlto) {
-    latidoDetectado = true;
-    if (ahora - ultimaContada >= ANTI_REBOTE) {
-      contadorLatidos++;
-      ultimaContada = ahora;
+  bool senalValida = (valorPulso >= 80 && valorPulso <= 940)
+                     && (amplitud >= max(AMPLITUD_MINIMA, jitter * 4));
+  if (!latidoDetectado && senalValida && valorPulso >= umbralAlto) {
+    if (++muestrasSobreUmbral >= 2) {
+      latidoDetectado = true;
+      if (ahora - ultimaContada >= ANTI_REBOTE) {
+        contadorLatidos++;
+        ultimaContada = ahora;
+      }
     }
-  } else if (latidoDetectado && valor <= umbralBajo) {
-    latidoDetectado = false;
-    if (amplitud >= AMPLITUD_MINIMA) {
-      if (amplitudRef == 0) amplitudRef = min(amplitud, 300);
-      else amplitudRef = (amplitudRef * 3 + min(amplitud, 300)) / 4;
+  } else {
+    if (valorPulso < umbralAlto) muestrasSobreUmbral = 0;
+    if (latidoDetectado && valorPulso <= umbralBajo) {
+      latidoDetectado = false;
+      if (senalValida) {
+        if (amplitudRef == 0) amplitudRef = min(amplitud, 300);
+        else amplitudRef = (amplitudRef * 3 + min(amplitud, 300)) / 4;
+      }
     }
   }
 
